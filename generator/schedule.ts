@@ -28,7 +28,11 @@ export function issueSaturday(now: Date): { date: string; unlocksAt: string } {
   return { date, unlocksAt: `${date}T08:00:00+0${hour - 7}:00` };
 }
 
-const SCIENCE = ['квантова фізика', 'психологія', 'нейронаука'] as const;
+const SCIENCE = ['quantum', 'psychology', 'neuroscience'] as const;
+export type ScienceField = (typeof SCIENCE)[number];
 
-/** Issue 1 was quantum physics, issue 2 psychology and issue 3 neuroscience. */
-export const scienceField = (issueNumber: number): string => SCIENCE[(issueNumber - 1) % 3]!;
+/** This week's field first. Issue 1 was quantum physics, 2 psychology and 3 neuroscience. */
+export function scienceFields(issueNumber: number): ScienceField[] {
+  const turn = (issueNumber - 1) % SCIENCE.length;
+  return [...SCIENCE.slice(turn), ...SCIENCE.slice(0, turn)];
+}

@@ -128,6 +128,7 @@ function select(
     eligible,
     issueId,
     full: mode === 'weekly-full',
+    total: library.issues.find((issue) => issue.id === issueId)?.sections.length ?? 4,
     history,
     random,
     ...(sectionId ? { newlyCompletedSectionId: sectionId } : {}),

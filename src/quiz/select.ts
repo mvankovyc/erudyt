@@ -177,13 +177,15 @@ export function selectWeekly(options: {
   issueId: string;
   newlyCompletedSectionId?: string;
   full?: boolean;
+  /** How many sections the issue has. Generated issues may have fewer than four. */
+  total?: number;
   history: History;
   random: Random;
 }): Selection {
-  const { eligible, issueId, newlyCompletedSectionId, full = false, history, random } = options;
+  const { eligible, issueId, newlyCompletedSectionId, full = false, total = 4, history, random } = options;
   const own = eligible.filter((section) => section.issueId === issueId);
-  if (full && own.length < 4) {
-    throw new Error('Повний тест за випуском доступний після завершення всіх чотирьох розділів');
+  if (full && own.length < total) {
+    throw new Error('Повний тест за випуском доступний після завершення всіх розділів');
   }
   const ordered = leastRecentlyTested(withQuestions(own), history, random).sort(
     (a, b) =>

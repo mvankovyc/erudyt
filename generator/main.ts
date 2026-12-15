@@ -1,8 +1,10 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { generateIssue, generateRevision, type LinkCheck, type Store } from './generate';
-import { openAiModel, type Usage } from './openai';
+import { readSettings, type Store } from './agents';
+import { generateIssue, generateRevision } from './generate';
+import { emptyUsage, openAiModel } from './openai';
 import { commonsSearch } from './photos';
+import type { LinkCheck, StopAfter } from './section';
 
 const fileStore = (root: string): Store => ({
   async read(path) {
@@ -20,7 +22,9 @@ const fileStore = (root: string): Store => ({
   remove: (path) => rm(join(root, path), { force: true }),
 });
 
-const checkLink: LinkCheck = async (url) => {
+const checkLink: LinkCheck = async (url) => (await statusOf(url)) ?? (await statusOf(url));
+
+async function statusOf(url: string): Promise<number | undefined> {
   try {
     const response = await fetch(url, {
       headers: { 'User-Agent': 'weekly-learning-generator/1.0' },
@@ -31,46 +35,67 @@ const checkLink: LinkCheck = async (url) => {
   } catch {
     return undefined;
   }
-};
+}
 
-const apiKey = process.env['OPENAI_API_KEY'];
+const STOPS: readonly string[] = ['topics', 'research', 'text'] satisfies StopAfter[];
+const isStop = (value: string): value is StopAfter => STOPS.includes(value);
+
+const trial = process.argv.includes('--trial');
+const requested = process.argv.find((item) => item.startsWith('--stop-after='))?.split('=')[1];
+if (requested && requested !== 'none' && !isStop(requested)) {
+  throw new Error(`Невідомий етап: ${requested}`);
+}
+const stopAfter = requested && isStop(requested) ? requested : undefined;
+
+const apiKey = process.env['OPENAI_API_KEY'] ?? '';
 const content = process.env['CONTENT_DIR'];
-if (!apiKey || !content) throw new Error('Потрібні змінні OPENAI_API_KEY і CONTENT_DIR');
+if (!content) throw new Error('Потрібна змінна CONTENT_DIR');
+// Looking at the coming topics is free and needs no key.
+if (!apiKey && stopAfter !== 'topics') throw new Error('Потрібна змінна OPENAI_API_KEY');
 
-const usage: Usage = { calls: 0, searches: 0, inputTokens: 0, outputTokens: 0 };
+const store = fileStore(resolve(content));
+const { maxDollars } = await readSettings(store);
+const usage = emptyUsage();
+const lines: string[] = [];
+const log = (message: string) => {
+  console.log(message);
+  lines.push(message);
+};
 const tools = {
-  store: fileStore(resolve(content)),
-  model: openAiModel({
-    apiKey,
-    model: process.env['OPENAI_MODEL'] || 'gpt-6.2-sol',
-    maxCalls: 45,
-    usage,
-  }),
+  store,
+  model: openAiModel({ apiKey, maxCalls: 80, maxDollars, usage }),
   photos: commonsSearch(),
   checkLink,
   now: new Date(),
-  log: (message: string) => console.log(message),
+  log,
 };
-const trial = process.argv.includes('--trial');
 
 try {
-  const outcome = await generateIssue(tools, trial);
-  console.log(`Результат: ${outcome.kind} ${outcome.id}`);
+  const outcome = await generateIssue(tools, { trial, stopAfter });
+  log(`Результат: ${outcome.kind} ${outcome.id}`);
   if (outcome.kind === 'draft') {
-    console.error(outcome.problems.join('\n'));
+    for (const problem of outcome.problems) log(`- ${problem}`);
     process.exitCode = 1;
   }
-  if (!trial) {
+  if (!trial && !stopAfter) {
     try {
-      console.log(`Нових запитань для повторення: ${await generateRevision(tools)}`);
+      log(`Нових запитань для повторення: ${await generateRevision(tools)}`);
     } catch (cause) {
       // Revision is an extra and must not hide a finished issue.
-      console.error('Запитання для повторення не створено:', cause);
+      log(`Запитання для повторення не створено: ${String(cause)}`);
       process.exitCode = 1;
     }
   }
+} catch (cause) {
+  log(`Помилка: ${cause instanceof Error ? cause.message : String(cause)}`);
+  process.exitCode = 1;
 } finally {
-  // gpt-6.2-sol list prices on 2026-12-15: $2 and $10 per million tokens, $10 per 1,000 searches.
-  const dollars = (usage.inputTokens * 2 + usage.outputTokens * 10) / 1e6 + usage.searches * 0.01;
-  console.log(`Використано: ${JSON.stringify(usage)}. Приблизно $${dollars.toFixed(2)} за цінами gpt-6.2-sol.`);
+  if (usage.calls > 0) {
+    log(`Запитів: ${usage.calls}, пошуків: ${usage.searches}. Приблизно $${usage.dollars.toFixed(2)}:`);
+    for (const [agent, dollars] of Object.entries(usage.dollarsByAgent)) {
+      log(`  ${agent}: $${dollars.toFixed(2)}`);
+    }
+    const name = tools.now.toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    await store.write(`reports/${name}.txt`, `${lines.join('\n')}\n`);
+  }
 }

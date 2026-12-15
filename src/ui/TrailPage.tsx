@@ -120,7 +120,7 @@ export function MainPath(props: { library: Library; issue: Issue; focusId?: stri
           </span>
           <span className="stop-label">
             {finished ? 'Випуск пройдено' : 'Кінець стежки'}
-            {!finished && <small>Завершіть усі чотири розділи</small>}
+            {!finished && <small>Завершіть усі розділи</small>}
           </span>
         </li>
       </ol>

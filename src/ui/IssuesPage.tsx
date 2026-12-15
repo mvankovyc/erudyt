@@ -15,7 +15,7 @@ const unlockFormat = new Intl.DateTimeFormat('uk', {
 });
 
 const progressText = (library: Library, issue: Issue) =>
-  `${issue.sections.filter((section) => isComplete(library, section.id)).length} з 4 розділів`;
+  `${issue.sections.filter((section) => isComplete(library, section.id)).length} з ${issue.sections.length} розділів`;
 
 export function IssuesPage({ library }: { library: Library }) {
   const now = new Date();

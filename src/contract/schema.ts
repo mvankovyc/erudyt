@@ -134,7 +134,8 @@ export const issueSchema = z
     revision: z.number().int().positive(),
     origin: z.enum(['imported', 'generated', 'trial', 'demo']).default('imported'),
     coverMediaId: id.optional(),
-    sections: z.array(sectionSchema).length(4, 'Випуск має містити чотири розділи'),
+    /** Four, except in generated issues once a topic list has run out. */
+    sections: z.array(sectionSchema).min(1).max(4, 'Випуск має містити не більше чотирьох розділів'),
   })
   .superRefine((issue, ctx) => {
     const fail = (path: Path, message: string) => ctx.addIssue({ code: 'custom', path, message });
@@ -149,9 +150,10 @@ export const issueSchema = z
 
     unique(issue.sections, ['sections']);
 
+    const mayBeShort = issue.origin === 'generated' || issue.origin === 'trial';
     for (const topic of TOPICS) {
       const count = issue.sections.filter((section) => section.topic === topic).length;
-      if (count !== 1) {
+      if (count > 1 || (count === 0 && !mayBeShort)) {
         fail(['sections'], `Розділ «${TOPIC_LABELS[topic]}» має бути рівно один, знайдено ${count}`);
       }
     }

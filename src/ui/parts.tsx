@@ -160,7 +160,7 @@ export function TestButtons({ library, issue }: { library: Library; issue: Issue
       )}
       <StartButton {...common} mode="cumulative" disabled={!hasCompleted(library)} secondary />
       {done > 0 && (
-        <StartButton {...common} mode={done === 4 ? 'weekly-full' : 'weekly'} secondary />
+        <StartButton {...common} mode={done === issue.sections.length ? 'weekly-full' : 'weekly'} secondary />
       )}
     </div>
   );

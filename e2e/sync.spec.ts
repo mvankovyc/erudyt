@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SYNC_PATH } from '../src/contract/content';
 import { testIssue } from '../src/fixtures/issues';
+import { completeSection } from './helpers';
 
 const titles = { country: 'Японія', fashion: 'Gucci', art: 'Фріда Кало', science: 'Заплутаність' };
 
@@ -86,4 +87,26 @@ test('a trial issue is labelled and can be removed for good', async ({ page }) =
   await page.goto('./#/settings');
   await page.getByRole('button', { name: 'Зберегти й перевірити випуски' }).click();
   await expect(page.getByText('Нових випусків немає.')).toBeVisible();
+});
+
+test('an issue without one section can be finished and fully tested', async ({ page }) => {
+  const full = testIssue(5, titles);
+  const sections = full.sections.filter((section) => section.topic !== 'fashion');
+  const issue = { ...full, origin: 'generated' as const, sections };
+  await fakeGitHub(page, {
+    'index.json': {
+      version: 1,
+      revision: [],
+      issues: [{ id: issue.id, number: 5, revision: 1, path: 'issues/issue-5.json', trial: false, topics: [] }],
+    },
+    'issues/issue-5.json': issue,
+  });
+  await connect(page, 'good-key');
+  await expect(page.getByText(/Завантажено/)).toBeVisible();
+  for (const section of sections) await completeSection(page, issue, section.title);
+  await page.goto(`./#/issue/${issue.id}`);
+  await expect(page.getByText('3 з 3 розділів')).toBeVisible();
+  await expect(page.getByText('Випуск пройдено')).toBeVisible();
+  await page.getByRole('button', { name: 'Повний тест за випуском' }).click();
+  await expect(page.getByText(/Запитання 1 з/)).toBeVisible();
 });

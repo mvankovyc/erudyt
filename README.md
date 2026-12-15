@@ -66,9 +66,11 @@ A job in a second, **private** repository writes each issue with the OpenAI API.
 Good to know:
 
 - The job starts at 06:17. GitHub sometimes delays or skips scheduled runs; if an issue is missing, run the workflow by hand with **trial** switched off. On any day from Sunday to Friday it creates the issue for the Saturday before, which opens as soon as the app downloads it. If that issue already exists, nothing happens.
-- An issue that fails its checks is not published. It is saved in `drafts` with a list of problems, and the workflow shows as failed. Running it again keeps the finished sections.
+- An issue that fails its checks is not published. It is saved in `drafts` with a list of problems, and the workflow shows as failed. Running it again continues from the last saved stage.
+- A team of agents writes each section: researcher, writer, quiz maker, fact-checker and photo editor. The writer may use only the researcher's facts, and plain code decides what passes.
+- You control it from `erudyt-content`: the order of topics (`topics/`), each agent's instructions (`agents/`), and models, searches and the spending limit (`settings.json`). Its README explains how, in Ukrainian.
+- Topics come from lists ordered by popularity, highest first. Nothing is repeated.
 - The checks cover structure, links, answers and a second fact review. They reduce mistakes but cannot rule them out, so sources stay visible.
-- To use another model, add the repository variable `OPENAI_MODEL`. The default is `gpt-6.2-sol`.
 - The app sends topic names to `erudyt-content`. If you allow it, it also sends up to ten questions you missed with the text of their steps, and OpenAI uses them to write new questions.
 - When the token expires, create a new one and paste it into the same place.
 

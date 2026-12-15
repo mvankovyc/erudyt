@@ -1,0 +1,106 @@
+# Модні доми
+
+Порядок: наскільки тема відома у світі. Враховано кількість мовних розділів Вікіпедії зі статтею про неї (грудень 2026).
+
+Береться найвищий рядок, якого ще не було. Переставляйте, видаляйте або додавайте рядки.
+
+- Gucci
+- Louis Vuitton
+- Prada
+- Chanel
+- Versace
+- Calvin Klein
+- Hermès
+- Lacoste
+- Vivienne Westwood
+- Dior
+- Balenciaga
+- Jean Paul Gaultier
+- Armani
+- Dolce & Gabbana
+- Burberry
+- Pierre Cardin
+- Hugo Boss
+- Givenchy
+- Stella McCartney
+- Fendi
+- Vera Wang
+- Paco Rabanne
+- Yves Saint Laurent
+- Tom Ford
+- Christian Louboutin
+- Celine
+- Bottega Veneta
+- Roberto Cavalli
+- Diane von Fürstenberg
+- Anna Sui
+- Donna Karan
+- Marc Jacobs
+- Tommy Hilfiger
+- Sonia Rykiel
+- Oscar de la Renta
+- Alexander McQueen
+- Issey Miyake
+- Michael Kors
+- Jimmy Choo
+- Valentino
+- Loro Piana
+- Manolo Blahnik
+- Carolina Herrera
+- Diesel
+- Chloé
+- Alexander Wang
+- Moschino
+- Brioni
+- Kenzo
+- Max Mara
+- Charles Frederick Worth
+- Ralph Lauren
+- Tory Burch
+- Miu Miu
+- Comme des Garçons
+- Yohji Yamamoto
+- Berluti
+- Madeleine Vionnet
+- Moncler
+- Thierry Mugler
+- Lanvin
+- Loewe
+- Elie Saab
+- Missoni
+- Gianfranco Ferré
+- Escada
+- Guy Laroche
+- Betsey Johnson
+- Philipp Plein
+- Balmain
+- Salvatore Ferragamo
+- A Bathing Ape
+- Barbour
+- Paul Poiret
+- Tod's
+- Coach
+- Paul Smith
+- Emilio Pucci
+- Iris van Herpen
+- Jil Sander
+- Jean Patou
+- Halston
+- Maison Margiela
+- Acne Studios
+- Ann Demeulemeester
+- Dries Van Noten
+- Trussardi
+- Rick Owens
+- Isabel Marant
+- Viktor & Rolf
+- Etro
+- Agnès b.
+- Jacquemus
+- Vetements
+- Nina Ricci
+- Longchamp
+- Zac Posen
+- Blumarine
+- Dsquared2
+- Zuhair Murad

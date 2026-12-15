@@ -36,6 +36,8 @@ const commonsSchema = z.object({
 
 /** Only licences that clearly allow reuse. Anything else is ignored. */
 const REUSABLE = /^(cc0|public domain|pd\b|cc by(-sa)? \d)/i;
+/** Both serve the same Commons records, but Commons search is often too busy. */
+const HOSTS = ['en.wikipedia.org', 'commons.wikimedia.org'];
 const TYPES = new Set(['image/jpeg', 'image/png', 'image/svg+xml']);
 
 const plain = (value: unknown) =>
@@ -52,20 +54,21 @@ export function commonsSearch(
   wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
 ): PhotoSearch {
   return async (query) => {
-    const url = new URL('https://commons.wikimedia.org/w/api.php');
     const params = {
       action: 'query',
       format: 'json',
       generator: 'search',
-      gsrsearch: query,
+      // Without this, scanned books crowd out the pictures.
+      gsrsearch: `${query} filetype:bitmap|drawing`,
       gsrnamespace: '6',
-      gsrlimit: '8',
+      gsrlimit: '12',
       prop: 'imageinfo',
       iiprop: 'url|extmetadata|mime|size',
       iiurlwidth: '960',
     };
-    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
     for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const url = new URL(`https://${HOSTS[attempt % 2]!}/w/api.php`);
+      for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
       await wait(attempt * 3000);
       try {
         const response = await request(url, {
@@ -76,11 +79,13 @@ export function commonsSearch(
         const body: unknown = await response.json();
         if (body && typeof body === 'object' && 'error' in body) continue;
         const { query: result } = commonsSchema.parse(body);
-        return Object.values(result?.pages ?? {}).flatMap((page) => {
+        const photos = Object.values(result?.pages ?? {}).flatMap((page) => {
           const info = page.imageinfo?.[0];
           const license = plain(info?.extmetadata?.['LicenseShortName']?.value);
           if (!info?.thumburl || !TYPES.has(info.mime) || info.width < 500) return [];
           if (!REUSABLE.test(license)) return [];
+          // Files kept on Wikipedia itself are often not free to reuse.
+          if (!info.thumburl.includes('/wikipedia/commons/')) return [];
           return [
             {
               url: info.thumburl.split('?')[0]!,
@@ -91,6 +96,7 @@ export function commonsSearch(
             },
           ];
         });
+        if (photos.length > 0 || attempt >= 2) return photos;
       } catch {
         // Tried again below; photos never stop an issue.
       }

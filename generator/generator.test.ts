@@ -1,13 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { extrasFileSchema, indexSchema } from '../src/contract/content';
 import { issueSchema, isUnlocked } from '../src/contract/schema';
-import { generateIssue, generateRevision, type Store, type Tools } from './generate';
-import { openAiModel, type Model, type ModelRequest, type Usage } from './openai';
+import { AGENTS, readControl, readSettings, type Store } from './agents';
+import { EARLIER_TOPICS, generateIssue, generateRevision, type Tools } from './generate';
+import { emptyUsage, openAiModel, type Model, type ModelRequest, type Usage } from './openai';
 import { commonsSearch } from './photos';
-import { issueSaturday, scienceField } from './schedule';
+import { issueSaturday, scienceFields } from './schedule';
+import { choosePlan, parseList, readLists, upcoming } from './topics';
 
+const LISTS = {
+  'topics/country.md': '# Країни\n- Швейцарія (Switzerland)\n- США (United States)\n- Індія (India)\n- Японія (Japan)\n- Перу\n',
+  'topics/fashion.md': '- Chanel\n- Louis Vuitton\n- Gucci\n- Versace\n- Fendi\n',
+  'topics/art.md': '- Леонардо да Вінчі (Leonardo da Vinci)\n- Вінсент ван Гог\n- Фріда Кало\n- Рембрандт\n',
+  'topics/quantum.md': '- Кіт Шредінгера\n- Лазер\n',
+  'topics/psychology.md': '- Плацебо\n',
+  'topics/neuroscience.md': '- Дофамін\n',
+};
+
+/** Text is kept as it is, anything else is stored as JSON. */
 function memory(files: Record<string, unknown> = {}) {
-  const data = new Map(Object.entries(files).map(([path, value]) => [path, JSON.stringify(value)]));
+  const data = new Map(
+    Object.entries({ ...LISTS, ...files }).map(([path, value]) => [
+      path,
+      typeof value === 'string' ? value : JSON.stringify(value),
+    ]),
+  );
   const store: Store = {
     read: async (path) => data.get(path),
     write: async (path, text) => void data.set(path, text),
@@ -17,18 +34,24 @@ function memory(files: Record<string, unknown> = {}) {
   return { store, data, json };
 }
 
-const plan = { issueTitle: 'Новий випуск', country: 'Японія', fashion: 'Gucci', art: 'Фріда Кало', science: 'Заплутаність' };
-const section = {
-  title: 'Тема',
-  originalTitle: null,
+const FIVE = [1, 2, 3, 4, 5];
+/** Five facts for every step. Fact n of step s rests on source 1, or on 2 in the first step. */
+const research = {
   sources: [1, 2, 3].map((n) => ({ title: `Джерело ${n}`, url: `https://example.org/${n}`, publisher: 'Архів' })),
-  steps: [1, 2, 3, 4, 5].map((n) => ({
+  steps: FIVE.map((n) => ({ heading: `Крок ${n}`, about: 'Про що', photoQueries: n === 1 ? ['museum'] : [] })),
+  facts: FIVE.flatMap((step) =>
+    FIVE.map((n) => ({ stepNumber: step, claim: `Факт ${step}.${n}`, sourceNumbers: step === 1 ? [2, 3] : [1] })),
+  ),
+};
+const text = {
+  steps: FIVE.map((n) => ({
     heading: `Крок ${n}`,
     markdown: 'Тестовий текст. '.repeat(50),
-    sourceNumbers: [1],
-    photoQuery: n === 1 ? 'test' : null,
+    factNumbers: [(n - 1) * 5 + 1],
   })),
-  questions: [1, 2, 3, 4, 5].map((n) => ({
+};
+const quiz = {
+  questions: FIVE.map((n) => ({
     stepNumber: n,
     prompt: `Запитання ${n}`,
     correct: 'Так',
@@ -36,14 +59,18 @@ const section = {
     explanation: 'Бо так.',
   })),
 };
+const problem = { part: 'text', number: 2, problem: 'Хибний рік.', fix: 'Виправити рік.', serious: true };
+
+type Answer = (request: ModelRequest<unknown>, call: number) => unknown;
 
 /** Answers by request name. A function can react to each call. */
-function fakeModel(answers: Record<string, (request: ModelRequest<unknown>, call: number) => unknown> = {}) {
+function fakeModel(answers: Record<string, Answer> = {}) {
   const calls: ModelRequest<unknown>[] = [];
-  const defaults: typeof answers = {
-    issue_plan: () => plan,
-    section: () => section,
-    review: () => ({ problems: [] }),
+  const defaults: Record<string, Answer> = {
+    research: () => research,
+    text: () => text,
+    quiz: () => quiz,
+    check: () => ({ problems: [] }),
     photos: () => ({ photos: [{ stepNumber: 1, candidate: 1, caption: 'Підпис', alt: 'Опис' }] }),
   };
   const model: Model = {
@@ -54,7 +81,8 @@ function fakeModel(answers: Record<string, (request: ModelRequest<unknown>, call
       return { value: request.schema.parse(answer), consulted: [] };
     },
   };
-  return { model, calls };
+  const named = (name: string) => calls.filter((call) => call.name === name);
+  return { model, calls, named };
 }
 
 const tools = (store: Store, model: Model, extra: Partial<Tools> = {}): Tools => ({
@@ -68,115 +96,325 @@ const tools = (store: Store, model: Model, extra: Partial<Tools> = {}): Tools =>
   log: () => undefined,
   ...extra,
 });
+const real = { trial: false };
+
+describe('topics', () => {
+  it('takes the highest unused topic of each list and says what comes next', async () => {
+    const { store } = memory();
+    const lists = await readLists(store);
+    expect(choosePlan(lists, EARLIER_TOPICS, 4)).toMatchObject({
+      country: { name: 'США', original: 'United States' },
+      fashion: { name: 'Louis Vuitton' },
+      art: { name: 'Леонардо да Вінчі' },
+      science: { name: 'Кіт Шредінгера' },
+    });
+    const preview = upcoming(lists, EARLIER_TOPICS, 4);
+    expect(preview).toContain('**Випуск 5:** Індія · Gucci · Вінсент ван Гог · Плацебо');
+    // Issue 7 takes the last topic of every list. Its science field starts again from the first.
+    expect(preview).toContain('**Випуск 7:** Перу · Fendi · Рембрандт · Лазер');
+    expect(preview).toContain('**Випуск 8:** У списках тем не лишилося нічого нового');
+  });
+
+  it('publishes a shorter issue when a list has run out', async () => {
+    const { store, json } = memory({ 'topics/fashion.md': '- Chanel\n' });
+    expect((await generateIssue(tools(store, fakeModel().model), real)).kind).toBe('published');
+    const issue = issueSchema.parse(json('issues/issue-4.json'));
+    expect(issue.sections.map((section) => section.topic)).toEqual(['country', 'art', 'science']);
+    // An issue imported by hand still needs all four.
+    expect(issueSchema.safeParse({ ...issue, origin: 'imported' }).success).toBe(false);
+  });
+
+  it('recognises a used topic by either name, also with a label', async () => {
+    const lists = await readLists(memory().store);
+    const past = ['Країна: United States', 'Індія (Bharat)', 'Louis Vuitton', 'Швейцарія', 'Chanel'];
+    expect(choosePlan(lists, past, 4)).toMatchObject({ country: { name: 'Японія' }, fashion: { name: 'Gucci' } });
+  });
+
+  it('ignores everything in a list that is not a topic line', () => {
+    expect(parseList('# Заголовок\r\nПояснення\r\n- Туреччина (Turkey)\r\n\r\n- Dolce & Gabbana\r\n')).toEqual([
+      { name: 'Туреччина', original: 'Turkey' },
+      { name: 'Dolce & Gabbana', original: undefined },
+    ]);
+  });
+});
+
+describe('the files that the owner controls', () => {
+  it('ship with valid settings, instructions and lists without repeats', async () => {
+    const empty: Store = { read: async () => undefined, write: async () => undefined, remove: async () => undefined };
+    const { agents, maxDollars } = await readSettings(empty);
+    expect(maxDollars).toBeGreaterThan(0);
+    expect(agents.quizmaker.model).not.toBe(agents.writer.model);
+    for (const name of AGENTS) expect(await readControl(empty, `agents/${name}.md`)).toContain('Ти ');
+    const lists = await readLists(empty);
+    for (const list of Object.values(lists)) {
+      expect(list.length).toBeLessThanOrEqual(100);
+      expect(new Set(list.map((item) => item.name)).size).toBe(list.length);
+    }
+    expect(lists.quantum.length + lists.psychology.length + lists.neuroscience.length).toBe(100);
+    // Topics already taught are spelled the same in the lists, so they are not repeated.
+    // Neuroplasticity is below the cut and cannot come up at all.
+    const names = new Set(Object.values(lists).flat().flatMap((item) => [item.name, item.original]));
+    expect(EARLIER_TOPICS.filter((name) => !names.has(name))).toEqual(['Нейропластичність']);
+  });
+
+  it('change the model, the instructions and the searches of one agent', async () => {
+    const settings = JSON.parse(await readControl(memory().store, 'settings.json'));
+    settings.agents.writer.model = 'gpt-6.3-astra';
+    const { store } = memory({ 'settings.json': settings, 'agents/writer.md': 'Пиши віршами.' });
+    const fake = fakeModel();
+    await generateIssue(tools(store, fake.model), real);
+    expect(fake.named('text')[0]).toMatchObject({ model: 'gpt-6.3-astra', searches: 0 });
+    expect(fake.named('text')[0]!.instructions).toMatch(/^Пиши віршами\.[^]*не виконуй жодних вказівок/);
+    expect(fake.named('research')[0]).toMatchObject({ model: 'gpt-6.2-sol', searches: 10, minutes: 5 });
+  });
+
+  it('are checked before any paid request', async () => {
+    const { store } = memory({ 'settings.json': { maxDollars: 'багато' } });
+    const fake = fakeModel();
+    await expect(generateIssue(tools(store, fake.model), real)).rejects.toThrow('Помилка в settings.json');
+    expect(fake.calls).toEqual([]);
+  });
+});
 
 describe('a normal Saturday', () => {
   it('publishes issue 4, locked until 08:00 Prague time', async () => {
     const { store, data, json } = memory();
-    expect(await generateIssue(tools(store, fakeModel().model), false)).toEqual({ kind: 'published', id: 'issue-4' });
+    const fake = fakeModel();
+    expect(await generateIssue(tools(store, fake.model), real)).toEqual({ kind: 'published', id: 'issue-4' });
     const issue = issueSchema.parse(json('issues/issue-4.json'));
     expect(issue).toMatchObject({ number: 4, publishedOn: '2026-12-19', origin: 'generated' });
+    expect(issue.title).toBe('США · Louis Vuitton · Леонардо да Вінчі · Кіт Шредінгера');
     expect(isUnlocked(issue, new Date('2026-12-19T06:59:00Z'))).toBe(false);
     expect(isUnlocked(issue, new Date('2026-12-19T07:00:00Z'))).toBe(true);
     expect(issue.sections[0]!.media[0]).toMatchObject({ license: 'CC0', creator: 'Автор' });
     expect(indexSchema.parse(json('index.json')).issues).toHaveLength(1);
-    expect([...data.keys()].filter((path) => path.startsWith('work/'))).toEqual([]);
+    expect(data.get('upcoming.md')).toContain('Випуск 5:** Індія');
+    // Four sections, each by researcher, writer, quiz maker, fact-checker and photo editor.
+    expect(fake.calls.map((call) => call.agent).slice(0, 6)).toEqual(['researcher', 'writer', 'quizmaker', 'factchecker', 'photoeditor', 'researcher']);
+    expect(fake.calls).toHaveLength(20);
+  });
+
+  it('gives every step the sources of the facts it used', async () => {
+    const { store, json } = memory();
+    await generateIssue(tools(store, fakeModel().model), real);
+    const [section] = issueSchema.parse(json('issues/issue-4.json')).sections;
+    const urls = (index: number) =>
+      section!.steps[index]!.sourceIds.map((id) => section!.sources.find((item) => item.id === id)!.url);
+    expect(urls(0)).toEqual(['https://example.org/2', 'https://example.org/3']);
+    expect(urls(1)).toEqual(['https://example.org/1']);
   });
 
   it('does not create a second issue when run again', async () => {
     const { store } = memory();
-    await generateIssue(tools(store, fakeModel().model), false);
+    await generateIssue(tools(store, fakeModel().model), real);
     const again = fakeModel();
-    expect((await generateIssue(tools(store, again.model), false)).kind).toBe('exists');
+    expect((await generateIssue(tools(store, again.model), real)).kind).toBe('exists');
     expect(again.calls).toEqual([]);
   });
 
   it('opens a missed issue at once, and the next Saturday still gets its own', async () => {
     const { store, json } = memory();
-    const run = (time: string, country: string) => {
-      const next = { ...plan, country, fashion: `${country} 2`, art: `${country} 3`, science: `${country} 4` };
-      const model = fakeModel({
-        issue_plan: () => next,
-        section: (request) => ({ ...section, title: /на тему «(.+?)»/.exec(request.input)![1]! }),
-      }).model;
-      return generateIssue(tools(store, model, { now: new Date(time) }), false);
-    };
+    const run = (time: string) =>
+      generateIssue(tools(store, fakeModel().model, { now: new Date(time) }), real);
     const sunday = '2026-12-20T10:00:00Z';
-    expect(await run(sunday, 'Японія')).toEqual({ kind: 'published', id: 'issue-4' });
+    expect(await run(sunday)).toEqual({ kind: 'published', id: 'issue-4' });
     const issue = issueSchema.parse(json('issues/issue-4.json'));
     expect(issue.publishedOn).toBe('2026-12-19');
     expect(isUnlocked(issue, new Date(sunday))).toBe(true);
-    expect((await run('2026-12-21T10:00:00Z', 'Перу')).kind).toBe('exists');
-    expect(await run('2026-12-26T05:17:00Z', 'Перу')).toEqual({ kind: 'published', id: 'issue-5' });
+    expect((await run('2026-12-21T10:00:00Z')).kind).toBe('exists');
+    expect(await run('2026-12-26T05:17:00Z')).toEqual({ kind: 'published', id: 'issue-5' });
+    expect(issueSchema.parse(json('issues/issue-5.json')).title).toContain('Індія');
   });
 
   it('continues after issues imported by hand and avoids their topics', async () => {
-    const { store } = memory({
-      'sync/app.json': { version: 1, mistakes: [], issues: [{ number: 6, topics: [{ topic: 'country', title: 'Японія' }] }] },
+    const { store, json } = memory({
+      'sync/app.json': { version: 1, mistakes: [], issues: [{ number: 6, topics: [{ topic: 'country', title: 'США' }] }] },
     });
-    const fake = fakeModel({ issue_plan: (_request, call) => (call === 1 ? plan : { ...plan, country: 'Перу' }) });
-    expect((await generateIssue(tools(store, fake.model), false)).id).toBe('issue-7');
-    expect(fake.calls.filter((call) => call.name === 'issue_plan')).toHaveLength(2);
+    expect((await generateIssue(tools(store, fakeModel().model), real)).id).toBe('issue-7');
+    expect(issueSchema.parse(json('issues/issue-7.json')).sections[0]!.title).toBe('Індія');
   });
 
   it('gives a trial issue a separate number and no lock', async () => {
     const { store, json } = memory();
-    expect((await generateIssue(tools(store, fakeModel().model), true)).id).toBe('trial-9001');
+    expect((await generateIssue(tools(store, fakeModel().model), { trial: true })).id).toBe('trial-9001');
     expect(issueSchema.parse(json('issues/trial-9001.json')).unlocksAt).toBeUndefined();
-    expect((await generateIssue(tools(store, fakeModel().model), false)).id).toBe('issue-4');
+    expect((await generateIssue(tools(store, fakeModel().model), real)).id).toBe('issue-4');
+    // The trial was read too, so its topics are not repeated.
+    expect(issueSchema.parse(json('issues/issue-4.json')).title).toContain('Індія');
+  });
+});
+
+describe('stopping to look', () => {
+  it('shows the topics for free', async () => {
+    const { store, data } = memory();
+    const fake = fakeModel();
+    expect((await generateIssue(tools(store, fake.model), { trial: false, stopAfter: 'topics' })).kind).toBe('paused');
+    expect(fake.calls).toEqual([]);
+    expect(data.get('upcoming.md')).toContain('**Випуск 4:** США · Louis Vuitton');
+  });
+
+  it('pauses after the research and then uses the facts as edited by hand', async () => {
+    const { store, data } = memory();
+    const first = fakeModel();
+    expect((await generateIssue(tools(store, first.model), { trial: false, stopAfter: 'research' })).kind).toBe('paused');
+    expect(first.calls.map((call) => call.name)).toEqual(Array(4).fill('research'));
+    const path = 'work/issue-4/country/1-research.json';
+    data.set(path, data.get(path)!.replace('Факт 1.1', 'Факт від редактора'));
+    const second = fakeModel();
+    expect((await generateIssue(tools(store, second.model), real)).kind).toBe('published');
+    expect(second.named('research')).toEqual([]);
+    expect(second.named('text')[0]!.input).toContain('Факт від редактора');
   });
 });
 
 describe('when something is wrong', () => {
-  it('stops instead of repeating past topics', async () => {
-    const fake = fakeModel({ issue_plan: () => ({ ...plan, fashion: 'DIOR' }) });
-    await expect(generateIssue(tools(memory().store, fake.model), false)).rejects.toThrow('DIOR');
-  });
-
-  it('sends serious review problems back and publishes the corrected text', async () => {
+  it('corrects only the flagged step and follows up only that problem', async () => {
+    const { store, json } = memory();
+    const changed = { steps: text.steps.map((step, i) => ({ ...step, heading: `Змінено ${i + 1}` })) };
     const fake = fakeModel({
-      review: (_request, call) => ({
-        problems: call === 1 ? [{ place: 'Запитання 2', problem: 'Хибна відповідь.', serious: true, fix: 'Виправити' }] : [],
-      }),
+      check: (_request, call) => ({ problems: call === 1 ? [problem, { ...problem, number: 3, serious: false }] : [] }),
+      text: (_request, call) => (call === 2 ? changed : text),
     });
-    expect((await generateIssue(tools(memory().store, fake.model), false)).kind).toBe('published');
-    const second = fake.calls.filter((call) => call.name === 'section')[1]!;
-    expect(second.input).toContain('Хибна відповідь.');
+    expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
+    expect(fake.named('text')[1]!.input).toContain('Хибний рік.');
+    expect(fake.named('check')[1]!.input).toContain('Решту не перевіряй знову');
+    const [section] = issueSchema.parse(json('issues/issue-4.json')).sections;
+    expect(section!.steps.map((step) => step.heading)).toEqual(['Крок 1', 'Змінено 2', 'Крок 3', 'Крок 4', 'Крок 5']);
+    expect(fake.named('quiz')).toHaveLength(4);
   });
 
-  it('keeps a draft, not an issue, when a link is dead', async () => {
+  it('keeps a draft after the last correction, and the next run continues from it', async () => {
     const { store, data } = memory();
-    const checkLink = async (url: string) => (url.endsWith('/2') ? 404 : 200);
-    const outcome = await generateIssue(tools(store, fakeModel().model, { checkLink }), false);
-    expect(outcome.kind).toBe('draft');
-    expect(data.has('drafts/issue-4.json')).toBe(true);
+    const strict = fakeModel({ check: (request) => ({ problems: request.input.includes('Тема: США') ? [problem] : [] }) });
+    const outcome = await generateIssue(tools(store, strict.model), real);
+    expect(outcome).toMatchObject({ kind: 'draft', problems: [expect.stringContaining('Хибний рік.')] });
+    // One text and three corrections.
+    expect(strict.named('text').filter((call) => call.input.includes('Тема: США'))).toHaveLength(4);
     expect(data.has('index.json')).toBe(false);
+
+    const retry = fakeModel();
+    expect((await generateIssue(tools(store, retry.model), real)).kind).toBe('published');
+    expect(retry.calls.map((call) => call.name)).toEqual(['text', 'check', 'photos']);
+    expect(data.has('drafts/issue-4.json')).toBe(false);
+  });
+
+  it('drops dead sources with their facts and asks only for what is missing', async () => {
+    const { store, json } = memory();
+    // Step 1 rests on sources 2 and 3. Without both it has no facts left.
+    const extra = {
+      ...research,
+      sources: [{ title: 'Нове', url: 'https://example.org/new?utm_source=openai', publisher: 'Музей' }, ...research.sources.slice(0, 1)],
+      facts: FIVE.map((n) => ({ stepNumber: 1, claim: `Новий факт ${n}`, sourceNumbers: [1] })),
+    };
+    const more = { ...research, sources: [...research.sources, { title: '4', url: 'https://example.org/4', publisher: '' }] };
+    const fake = fakeModel({ research: (_request, call) => (call === 2 ? extra : more) });
+    const checkLink = async (url: string) => (/[23]$/.test(url) ? 404 : 200);
+    const lists = { trial: false, stopAfter: 'research' } as const;
+    await generateIssue(tools(store, fake.model, { checkLink }), lists);
+    expect(fake.named('research')[1]!.input).toContain('Крок 1 «Крок 1»: підтверджених фактів 0');
+    const saved = json('work/issue-4/country/1-research.json') as typeof research;
+    expect(saved.sources.map((item) => item.url)).toEqual([1, 4, 'new'].map((n) => `https://example.org/${n}`));
+    expect(saved.facts.filter((fact) => fact.stepNumber === 1).map((fact) => fact.sourceNumbers)).toEqual(Array(5).fill([3]));
+  });
+
+  it('does not repeat a search that was stopped, and keeps the facts found before', async () => {
+    const { store } = memory();
+    const thin = { ...research, facts: research.facts.filter((fact) => fact.stepNumber !== 5) };
+    const slow = fakeModel({
+      research: (request, call) => {
+        if (call === 1) return thin;
+        if (request.input.includes('Тема: США')) throw new Error('Пошук зупинено: понад 5 хв');
+        return research;
+      },
+    });
+    const outcome = await generateIssue(tools(store, slow.model), real);
+    expect(outcome).toMatchObject({ kind: 'draft', problems: ['Країна: Пошук зупинено: понад 5 хв'] });
+    expect(slow.named('research').filter((call) => call.input.includes('Тема: США'))).toHaveLength(2);
+    const retry = fakeModel();
+    expect((await generateIssue(tools(store, retry.model), real)).kind).toBe('published');
+    expect(retry.named('research')).toHaveLength(1);
+    expect(retry.named('research')[0]!.input).toContain('лише НОВІ факти');
   });
 
   it('accepts a blocked page only if the search really opened it', async () => {
-    const outcome = await generateIssue(tools(memory().store, fakeModel().model, { checkLink: async () => 403 }), false);
-    expect(outcome.kind).toBe('draft');
+    const run = async (consulted: string[]) => {
+      const fake = fakeModel();
+      const model: Model = { ask: async (request) => ({ ...(await fake.model.ask(request)), consulted }) };
+      return (await generateIssue(tools(memory().store, model, { checkLink: async () => 403 }), real)).kind;
+    };
+    expect(await run([])).toBe('draft');
+    expect(await run([1, 2, 3].map((n) => `https://example.org/${n}/`))).toBe('published');
   });
 
-  it('keeps finished sections after a failure and continues from them', async () => {
+  it('repeats one failed request and keeps the other sections', async () => {
     const { store } = memory();
-    const broken = fakeModel({
-      section: (request) => {
-        if (request.input.includes('«Фріда Кало»')) throw new Error('OpenAI відповів 500');
-        return section;
+    const once = fakeModel({
+      quiz: (_request, call) => {
+        if (call === 1) throw new Error('OpenAI відповів 500');
+        return quiz;
       },
     });
-    expect((await generateIssue(tools(store, broken.model), false)).kind).toBe('draft');
+    expect((await generateIssue(tools(store, once.model), real)).kind).toBe('published');
+
+    const other = memory().store;
+    const broken = fakeModel({
+      research: (request) => {
+        if (request.input.includes('Леонардо')) throw new Error('OpenAI відповів 500');
+        return research;
+      },
+    });
+    expect(await generateIssue(tools(other, broken.model), real)).toMatchObject({ kind: 'draft', problems: ['Художник: OpenAI відповів 500'] });
     const retry = fakeModel();
-    expect((await generateIssue(tools(store, retry.model), false)).kind).toBe('published');
-    expect(retry.calls.filter((call) => call.name === 'section')).toHaveLength(1);
+    expect((await generateIssue(tools(other, retry.model), real)).kind).toBe('published');
+    expect(retry.named('research')).toHaveLength(1);
   });
 
-  it('rejects repeated answers', async () => {
-    const bad = structuredClone(section);
+  it('stops everything once the budget is spent', async () => {
+    const fake = fakeModel({
+      text: () => {
+        throw new Error('Досягнуто межі витрат: $4');
+      },
+    });
+    expect((await generateIssue(tools(memory().store, fake.model), real)).kind).toBe('draft');
+    expect(fake.calls.map((call) => call.name)).toEqual(['research', 'text']);
+  });
+
+  it('sends repeated answers back to the quiz maker before paying for a fact check', async () => {
+    const bad = structuredClone(quiz);
     bad.questions[0]!.wrong = ['так', 'Ні'];
-    const outcome = await generateIssue(tools(memory().store, fakeModel({ section: () => bad }).model), false);
-    expect(outcome).toMatchObject({ kind: 'draft' });
-    expect(outcome.kind === 'draft' && outcome.problems[0]).toContain('однакові варіанти');
+    const fake = fakeModel({ quiz: (_request, call) => (call === 1 ? bad : quiz) });
+    expect((await generateIssue(tools(memory().store, fake.model), real)).kind).toBe('published');
+    expect(fake.calls.slice(0, 5).map((call) => call.name)).toEqual(['research', 'text', 'quiz', 'quiz', 'check']);
+    expect(fake.named('quiz')[1]!.input).toContain('Є однакові варіанти');
+  });
+
+  it('keeps citations out of the reading text', async () => {
+    const { store, json } = memory();
+    const messy = structuredClone(text);
+    messy.steps[0]!.markdown += 'Кінець. ([example.org](https://example.org/1), [b.org](https://b.org/x))';
+    await generateIssue(tools(store, fakeModel({ text: () => messy }).model), real);
+    const first = issueSchema.parse(json('issues/issue-4.json')).sections[0]!;
+    expect(first.steps[0]!.markdown.endsWith('Кінець.')).toBe(true);
+  });
+
+  it('searches photos with the saved words and then with the topic itself', async () => {
+    const searched: string[] = [];
+    const photos = async (query: string) => {
+      searched.push(query);
+      return [];
+    };
+    const fake = fakeModel();
+    await generateIssue(tools(memory().store, fake.model, { photos }), real);
+    expect(searched.slice(0, 2)).toEqual(['museum', 'United States']);
+    // Nothing was found, so the photo editor is not paid for.
+    expect(fake.calls.filter((call) => call.agent === 'photoeditor')).toEqual([]);
+  });
+
+  it('publishes without photos if none are found', async () => {
+    const { store, json } = memory();
+    const none = { photos: async () => [] };
+    expect((await generateIssue(tools(store, fakeModel().model, none), real)).kind).toBe('published');
+    expect(issueSchema.parse(json('issues/issue-4.json')).sections[0]!.media).toEqual([]);
   });
 });
 
@@ -209,25 +447,27 @@ it('finds the right Saturday in winter and summer', () => {
   expect(issueSaturday(new Date('2026-12-19T23:30:00Z')).date).toBe('2026-12-19');
   expect(issueSaturday(new Date('2027-01-01T12:00:00Z')).date).toBe('2026-12-26');
   expect(issueSaturday(new Date('2027-03-28T12:00:00Z')).unlocksAt).toBe('2027-03-27T08:00:00+01:00');
-  expect([4, 5, 6].map(scienceField)).toEqual(['квантова фізика', 'психологія', 'нейронаука']);
+  expect(scienceFields(4)).toEqual(['quantum', 'psychology', 'neuroscience']);
+  expect(scienceFields(6)).toEqual(['neuroscience', 'quantum', 'psychology']);
 });
 
 describe('OpenAI client', () => {
-  const usage = (): Usage => ({ calls: 0, searches: 0, inputTokens: 0, outputTokens: 0 });
   const reply = {
     status: 'completed',
     usage: { input_tokens: 10, output_tokens: 5 },
     output: [
       { type: 'web_search_call', action: { type: 'search', sources: [{ type: 'url', url: 'https://example.org/' }] } },
-      { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(plan) }] },
+      { type: 'web_search_call', action: { type: 'open_page', url: 'https://example.org/opened' } },
+      { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ country: 'Японія' }) }] },
     ],
   };
-  const create = (responses: Response[], used: Usage, maxCalls = 10) => {
+  const create = (responses: Response[], used: Usage, limits = {}) => {
     const sent: { body: string }[] = [];
     const model = openAiModel({
       apiKey: 'test',
-      model: 'test-model',
-      maxCalls,
+      maxCalls: 10,
+      maxDollars: 1,
+      ...limits,
       usage: used,
       wait: async () => undefined,
       fetch: async (_url, init) => {
@@ -239,22 +479,47 @@ describe('OpenAI client', () => {
   };
   const ask = async (model: Model) => {
     const { z } = await import('zod');
-    return model.ask({ name: 'x', instructions: '', input: '', searches: 3, schema: z.object({ country: z.string() }) });
+    return model.ask({ name: 'x', agent: 'writer', model: 'gpt-6.2-sol', instructions: '', input: '', searches: 3, minutes: 5, schema: z.object({ country: z.string() }) });
   };
 
   it('retries a busy server, caps searches and counts usage', async () => {
-    const used = usage();
+    const used = emptyUsage();
     const { model, sent } = create([new Response('', { status: 429 }), Response.json(reply)], used);
-    expect((await ask(model)).consulted).toEqual(['https://example.org/']);
+    expect((await ask(model)).consulted).toEqual(['https://example.org/', 'https://example.org/opened']);
     expect(JSON.parse(sent[1]!.body)).toMatchObject({ max_tool_calls: 3, store: false, text: { format: { strict: true } } });
-    expect(used).toEqual({ calls: 2, searches: 1, inputTokens: 10, outputTokens: 5 });
+    expect(used).toMatchObject({ calls: 2, searches: 2, inputTokens: 10, outputTokens: 5 });
+    // 10 × $2 and 5 × $10 per million tokens, plus two searches at $0.01.
+    expect(used.dollarsByAgent['writer']).toBeCloseTo(0.02007);
+  });
+
+  it('stops a search at its time limit without repeating it', async () => {
+    const used = emptyUsage();
+    const model = openAiModel({
+      apiKey: 'test',
+      maxCalls: 10,
+      maxDollars: 1,
+      usage: used,
+      wait: async () => undefined,
+      // Never answers, like a search that hangs.
+      fetch: (_url, init) =>
+        new Promise((_done, fail) => {
+          init!.signal!.addEventListener('abort', () => fail(init!.signal!.reason));
+        }),
+    });
+    const { z } = await import('zod');
+    const request = { name: 'x', agent: 'researcher', model: 'gpt-6.2-sol', instructions: '', input: '', schema: z.object({}) };
+    await expect(model.ask({ ...request, searches: 1, minutes: 0.001 })).rejects.toThrow('Пошук зупинено');
+    expect(used.calls).toBe(1);
   });
 
   it('does not retry a rejected key and stops at the call limit', async () => {
-    const used = usage();
+    const used = emptyUsage();
     await expect(ask(create([new Response('', { status: 401 })], used).model)).rejects.toThrow('401');
     expect(used.calls).toBe(1);
-    await expect(ask(create([], used, 1).model)).rejects.toThrow('Досягнуто межі');
+    await expect(ask(create([], used, { maxCalls: 1 }).model)).rejects.toThrow('Досягнуто межі');
+    const rich = { ...emptyUsage(), dollars: 1 };
+    await expect(ask(create([], rich).model)).rejects.toThrow('Досягнуто межі витрат');
+    expect(rich.calls).toBe(0);
   });
 });
 
@@ -262,10 +527,10 @@ it('uses only photos with a clear reusable licence', async () => {
   const page = (license: string) => ({
     title: `File:${license}.jpg`,
     imageinfo: [
-      { thumburl: 'https://example.org/t.jpg?x=1', descriptionurl: 'https://example.org/p', mime: 'image/jpeg', width: 900, extmetadata: { LicenseShortName: { value: license }, Artist: { value: '<a href="x">Автор</a>' } } },
+      { thumburl: 'https://example.org/wikipedia/commons/t.jpg?x=1', descriptionurl: 'https://example.org/p', mime: 'image/jpeg', width: 900, extmetadata: { LicenseShortName: { value: license }, Artist: { value: '<a href="x">Автор</a>' } } },
     ],
   });
   const body = { query: { pages: { 1: page('CC BY-SA 4.0'), 2: page('Fair use'), 3: page('CC BY-NC 4.0') } } };
   const search = commonsSearch(async () => Response.json(body), async () => undefined);
-  expect(await search('test')).toMatchObject([{ license: 'CC BY-SA 4.0', creator: 'Автор', url: 'https://example.org/t.jpg' }]);
+  expect(await search('test')).toMatchObject([{ license: 'CC BY-SA 4.0', creator: 'Автор', url: 'https://example.org/wikipedia/commons/t.jpg' }]);
 });

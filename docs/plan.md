@@ -37,6 +37,8 @@
 
 ## Decided
 - **Learning trail:** each issue is one main path with four subpaths, one per section, each in its own colour. The next step opens when the previous one is marked as read, and the next section when the previous one is finished. This replaces starting sections in any order.
+- **Topics:** the most popular and best-known countries, fashion houses, painters and science concepts come first, then in descending order. Each category has up to 100 topics, ranked by how many Wikipedia languages cover them (countries also by readership). You can edit the order. When a list runs out, issues come out without that section. This replaces letting the model choose.
+- **Agents:** researcher, writer, quiz maker, fact-checker and photo editor, each with its own editable instructions, model and search limit. A run can stop after the topics, research or text for you to look at, and then continue.
 - **Tests:** a short test ends every section, then a test on everything read that day, then the cumulative test. The issue test from the original brief stays as an extra.
 - **New issues:** an issue that passes the checks unlocks automatically every Saturday at 08:00 Prague time, without approval. Sources stay visible, with a «Повідомити про помилку» button.
 - **ChatGPT Saturday task:** you'll pause it yourself once you're happy with the app. Until then the new generator's schedule stays off, and its trial issue is marked as a test so it doesn't take a real issue number. Issues from ChatGPT can still be imported by hand, and the generator will continue from your latest number and skip those topics.

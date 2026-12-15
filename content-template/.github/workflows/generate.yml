@@ -8,6 +8,11 @@ on:
         description: Trial issue (does not take a real issue number)
         type: boolean
         default: true
+      stop_after:
+        description: Stop early to look at the result, then run again to continue
+        type: choice
+        options: [none, topics, research, text]
+        default: none
   # Remove the "#" from the next three lines after pausing the ChatGPT task.
   # schedule:
   #   - cron: '17 6 * * 6'
@@ -42,10 +47,9 @@ jobs:
         working-directory: app
       - name: Write the issue
         working-directory: app
-        run: node generator-dist/main.js ${{ inputs.trial && '--trial' || '' }}
+        run: node generator-dist/main.js ${{ inputs.trial && '--trial' || '' }} --stop-after=${{ inputs.stop_after || 'none' }}
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           CONTENT_DIR: ../content
       # Also runs after a failure, so finished sections and drafts are kept.
       - name: Save the result

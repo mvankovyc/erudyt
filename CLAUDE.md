@@ -31,7 +31,7 @@ Ask before adding a dependency or replacing anything listed here.
 - `src/ui/`: screens and components
 - `src/fixtures/`: synthetic data for automated tests only
 - `generator/`: the Saturday job (`npm run generator:build`)
-- `content-template/`: files for the private `erudyt-content` repository
+- `content-template/`: files for the private `erudyt-content` repository, including the default agent instructions, settings and topic lists
 - `src/demo/`: the two public demo issues
 - `e2e/`: Playwright tests
 
@@ -47,6 +47,11 @@ Ask before adding a dependency or replacing anything listed here.
 - **Opening is not learning.** Only «Завершити розділ» completes a section, and a new issue never displaces the saved place.
 - **Imports are safe.** Identical imports do nothing, a different issue is never silently overwritten, and related writes share one transaction.
 - **Issues unlock on Saturday at 08:00 Europe/Prague**, without manual approval.
+- **Agents never approve their own work.** Choosing topics, checking links, searching for photos and deciding what passes are plain code, without a model. Each agent's model is set in `settings.json`, with a cheaper one for quizzes. The writer uses only the researcher's facts, and the quiz maker only the text.
+- **Topics come from ranked lists,** most popular first, never from a model. The owner's files in `erudyt-content` override the defaults in `content-template/`.
+- **A topic list that runs out shortens the issue.** Only generated and trial issues may have fewer than four sections.
+- **A search longer than 5 minutes is stopped** and not repeated (`searchMinutes`).
+- **Every generator run has a spending limit,** and each agent's result is saved so that a run can stop and continue.
 - **Demo data uses its own database.**
 
 ## Content
