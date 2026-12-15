@@ -1,0 +1,73 @@
+# Ерудит
+
+Personal weekly learning app: a Ukrainian, offline-capable PWA for an Android phone.
+
+- `docs/ERUDYT.md` is the original brief. Keep it unchanged.
+- `docs/plan.md` is the approved plan. Where they differ, the plan wins (OpenAI generator, GitHub hosting).
+
+## Approved stack
+
+- **App:** React, TypeScript (strict), Vite, React Router with hash routes, `react-markdown` + `remark-gfm`
+- **Storage:** IndexedDB through Dexie. No app server, login or tracking
+- **Validation:** Zod
+- **Offline:** `vite-plugin-pwa` (Workbox)
+- **Tests:** Vitest with `fake-indexeddb`; Playwright with a mobile viewport
+- **Hosting:** GitHub Pages, published by a manually started GitHub Actions workflow
+- **Generator:** Node + TypeScript with the OpenAI API, scheduled in GitHub Actions. Issues are stored as JSON in a private `erudyt-content` repository
+
+Ask before adding a dependency or replacing anything listed here.
+
+## Commands
+
+- `npm run dev`: local app
+- `npm run typecheck`, `npm test`, `npm run e2e`: checks
+- `npm run build`: type check and production build
+
+## Where things live
+
+- `src/contract/`: the versioned data contract
+- `src/quiz/`: test selection, attempts and scoring
+- `src/data/`: database, progress and import
+- `src/ui/`: screens and components
+- `src/fixtures/`: synthetic data for automated tests only
+- `generator/`: the Saturday job (`npm run generator:build`)
+- `content-template/`: files for the private `erudyt-content` repository
+- `src/demo/`: the two public demo issues
+- `e2e/`: Playwright tests
+
+## Rules that must hold
+
+- **One contract.** App, import, ChatGPT prompt, fixtures and generator all use `src/contract/schema.ts`. A breaking change bumps `CONTRACT_VERSION` and adds a migration. Never edit a released Dexie version; add a new one.
+- **Quiz logic stays pure.** Pass randomness and time in as arguments. No database or React imports in `src/quiz/`.
+- **Only read material is tested.** The daily test uses steps marked as read that day (Prague time); every other test uses completed sections. Unread content never fills a short test.
+- **The trail is sequential.** Each issue is one main path with four subpaths, one per section. A step opens when the previous one is marked as read, and a section opens when the previous one is finished. Sections already started stay open. Issues can be started in any order, and test scores never block reading.
+- **Tests follow one order:** section → day → cumulative. The issue test is an extra.
+- **Each section has its own colour,** always repeated by an icon, label or mark.
+- **Started tests are frozen.** The first answer counts and past attempts are never rewritten.
+- **Opening is not learning.** Only «Завершити розділ» completes a section, and a new issue never displaces the saved place.
+- **Imports are safe.** Identical imports do nothing, a different issue is never silently overwritten, and related writes share one transaction.
+- **Issues unlock on Saturday at 08:00 Europe/Prague**, without manual approval.
+- **Demo data uses its own database.**
+
+## Content
+
+- All interface text, errors and sample content are in Ukrainian. Keep original names alongside where useful.
+- Never invent a source, citation, image URL, credit or licence. Mark anything unverified as unresolved.
+- Never present sample text as an original issue.
+
+## Security and privacy
+
+- This repository may be public. Never commit keys, tokens, personal issues, photos or backups.
+- The OpenAI key exists only as a GitHub Actions secret and never reaches the app bundle.
+- The phone's GitHub token stays on the device and is excluded from backups and logs.
+- Treat imported and generated content as untrusted: validate it, allow only `https:` links, and never render raw HTML.
+
+## Engineering practices
+
+- Build in small working slices. Add tests with each behaviour, and a regression test with each bug fix.
+- Run type check, unit tests and build before calling work done; run Playwright when a user flow changes. Report failures and untested parts plainly.
+- Fix causes rather than silencing them: no `any`, `@ts-ignore`, skipped tests or weakened assertions to get a pass.
+- Prefer simple, readable code and existing helpers. Comment on why, not what.
+- Automated tests never call paid APIs or depend on live websites.
+- Accessibility is part of done: no horizontal scroll at 360 px, 44 px controls, keyboard focus, screen reader labels, reduced motion, and never colour alone.
+- Commit, push, deploy, create repositories or make paid API calls only when the user asks.

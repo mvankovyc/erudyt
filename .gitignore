@@ -1,0 +1,10 @@
+node_modules/
+dist/
+generator-dist/
+test-results/
+playwright-report/
+.env*
+*.log
+# Personal issues and backups never belong in the public repository
+personal/
+*.erudyt-backup.json

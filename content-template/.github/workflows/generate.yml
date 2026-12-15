@@ -1,0 +1,61 @@
+# Creates the weekly issue. Copy this file into the PRIVATE erudyt-content repository.
+name: Weekly issue
+
+on:
+  workflow_dispatch:
+    inputs:
+      trial:
+        description: Trial issue (does not take a real issue number)
+        type: boolean
+        default: true
+  # Remove the "#" from the next three lines after pausing the ChatGPT task.
+  # schedule:
+  #   - cron: '17 6 * * 6'
+  #     timezone: 'Europe/Prague'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weekly-issue
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: content
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/erudyt
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+        working-directory: app
+      - run: npm run generator:build
+        working-directory: app
+      - name: Write the issue
+        working-directory: app
+        run: node generator-dist/main.js ${{ inputs.trial && '--trial' || '' }}
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          CONTENT_DIR: ../content
+      # Also runs after a failure, so finished sections and drafts are kept.
+      - name: Save the result
+        if: always()
+        working-directory: content
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -m "Weekly issue"
+          git pull --rebase
+          git push
