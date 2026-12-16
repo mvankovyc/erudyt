@@ -2,7 +2,7 @@
   "agents": {
     "researcher": { "model": "gpt-6.1-terra", "searches": 10 },
     "writer": { "model": "gpt-6.1-terra", "searches": 0 },
-    "quizmaker": { "model": "gpt-6-luna", "searches": 0 },
+    "quizmaker": { "model": "gpt-6.1-terra", "searches": 0 },
     "factchecker": { "model": "gpt-6.1-terra", "searches": 4 },
     "photoeditor": { "model": "gpt-6.1-terra", "searches": 4 }
   },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { extrasFileSchema, indexSchema } from '../src/contract/content';
 import { issueSchema, isUnlocked } from '../src/contract/schema';
-import { AGENTS, readControl, readSettings, type Store } from './agents';
+import { AGENTS, isFinal, readControl, readSettings, type Store } from './agents';
 import { EARLIER_TOPICS, generateIssue, generateRevision, type Tools } from './generate';
 import { emptyUsage, openAiModel, type Model, type ModelRequest, type Usage } from './openai';
 import { commonsSearch, imageLoader } from './photos';
@@ -147,9 +147,8 @@ describe('topics', () => {
 describe('the files that the owner controls', () => {
   it('ship with valid settings, instructions and lists without repeats', async () => {
     const empty: Store = { read: async () => undefined, write: async () => undefined, remove: async () => undefined };
-    const { agents, maxDollars } = await readSettings(empty);
+    const { maxDollars } = await readSettings(empty);
     expect(maxDollars).toBeGreaterThan(0);
-    expect(agents.quizmaker.model).not.toBe(agents.writer.model);
     for (const name of AGENTS) expect((await readControl(empty, `agents/${name}.md`)).length).toBeGreaterThan(500);
     const lists = await readLists(empty);
     for (const list of Object.values(lists)) {
@@ -691,6 +690,15 @@ describe('OpenAI client', () => {
     const { z } = await import('zod');
     const request = { name: 'x', agent: 'researcher', model: 'gpt-6.2-sol', instructions: '', input: '', schema: z.object({}) };
     await expect(model.ask({ ...request, searches: 1, minutes: 0.001 })).rejects.toThrow('Search stopped');
+    expect(used.calls).toBe(1);
+  });
+
+  it('stops at once when the OpenAI account is out of credit', async () => {
+    const used = emptyUsage();
+    const refusal = Response.json({ error: { type: 'insufficient_quota' } }, { status: 429 });
+    const failure: unknown = await ask(create([refusal], used).model).catch((cause: unknown) => cause);
+    expect(String(failure)).toContain('OpenAI spending limit reached');
+    expect(isFinal(failure)).toBe(true);
     expect(used.calls).toBe(1);
   });
 

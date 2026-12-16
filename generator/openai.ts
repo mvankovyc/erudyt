@@ -74,6 +74,9 @@ const responseSchema = z.object({
 
 export const STOPPED_SEARCH = 'Search stopped';
 
+export const OUT_OF_CREDIT =
+  'OpenAI spending limit reached for this API key or account. Raise it at platform.openai.com, then run again to continue';
+
 const RETRYABLE = new Set([408, 409, 429, 500, 502, 503, 504]);
 
 /** A thin client for the Responses API with strict output and a spending cap. */
@@ -104,7 +107,12 @@ export function openAiModel(options: {
           signal: deadline,
         });
         if (response.ok) return await response.json();
-        failure = `OpenAI responded ${response.status}: ${(await response.text()).slice(0, 300)}`;
+        const answer = await response.text();
+        // Waiting does not help here: the owner has to raise the limit or add credit.
+        if (answer.includes('insufficient_quota')) {
+          throw new Error(OUT_OF_CREDIT, { cause: 'final' });
+        }
+        failure = `OpenAI responded ${response.status}: ${answer.slice(0, 300)}`;
         if (!RETRYABLE.has(response.status)) throw new Error(failure, { cause: 'final' });
       } catch (cause) {
         if (cause instanceof Error && cause.cause === 'final') throw cause;
