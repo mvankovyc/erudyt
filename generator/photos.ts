@@ -92,7 +92,9 @@ export function commonsSearch(
         const photos = Object.values(result?.pages ?? {}).flatMap((page) => {
           const info = page.imageinfo?.[0];
           const license = plain(info?.extmetadata?.['LicenseShortName']?.value);
-          if (!info?.thumburl || !TYPES.has(info.mime) || info.width < 500) return [];
+          if (!info?.thumburl || !TYPES.has(info.mime)) return [];
+          // A drawing is sharp at any size, whatever size its file names.
+          if (info.width < 500 && info.mime !== 'image/svg+xml') return [];
           if (!REUSABLE.test(license)) return [];
           // Files kept on Wikipedia itself are often not free to reuse.
           if (!info.thumburl.includes('/wikipedia/commons/')) return [];

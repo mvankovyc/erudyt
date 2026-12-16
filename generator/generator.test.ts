@@ -39,7 +39,7 @@ const FIVE = [1, 2, 3, 4, 5];
 const research = {
   guidingQuestion: 'Чому?',
   misconceptions: ['Міф'],
-  furtherReading: [{ sourceNumber: 1, passage: 'Розділ 1', task: 'Знайдіть рік.', minutes: 5 }],
+  furtherReading: [{ sourceNumber: 1, passage: 'Розділ 1. ([example.org](https://example.org/1))', task: 'Знайдіть рік.', minutes: 5 }],
   sources: [1, 2, 3].map((n) => ({ title: `Джерело ${n}`, url: `https://example.org/${n}`, publisher: 'Архів' })),
   steps: FIVE.map((n) => ({ heading: `Крок ${n}`, about: 'Про що', photoQueries: n === 1 ? ['museum'] : [] })),
   facts: FIVE.flatMap((step) =>
@@ -362,6 +362,27 @@ describe('when something is wrong', () => {
     const issue = issueSchema.parse(json('issues/issue-4.json'));
     expect(issue.sections.map((section) => section.media.length)).toEqual([0, 1, 1, 1]);
     expect(fake.named('check')).toHaveLength(4);
+    expect(fake.named('check')[0]!.input).toContain('Автор, CC0, https://example.org/a');
+  });
+
+  it('checks only new photos in a section whose text has already passed', async () => {
+    const { store, data, json } = memory();
+    const broken = fakeModel({
+      research: (request) => {
+        if (request.input.includes('Леонардо')) throw new Error('OpenAI відповів 500');
+        return research;
+      },
+    });
+    expect((await generateIssue(tools(store, broken.model), real)).kind).toBe('draft');
+    // The owner wants other photos for a finished section.
+    data.delete('work/issue-4/country/3-photos.json');
+    data.delete('work/issue-4/country/6-section.json');
+    const again = fakeModel();
+    expect((await generateIssue(tools(store, again.model), real)).kind).toBe('published');
+    expect(again.calls.slice(0, 4).map((call) => call.name)).toEqual(['photo_search', 'photos', 'check', 'research']);
+    expect(again.named('check')[0]!.input).toContain('Перевір лише фото.');
+    expect(again.named('check')[0]!.searches).toBe(2);
+    expect(issueSchema.parse(json('issues/issue-4.json')).sections[0]!.media).toHaveLength(1);
   });
 
   it('corrects only the flagged step and follows up only that problem', async () => {
@@ -684,15 +705,15 @@ describe('OpenAI client', () => {
 });
 
 it('uses only photos with a clear reusable licence', async () => {
-  const page = (license: string) => ({
+  const page = (license: string, mime = 'image/jpeg', width = 900) => ({
     title: `File:${license}.jpg`,
     imageinfo: [
-      { thumburl: 'https://example.org/wikipedia/commons/t.jpg?x=1', descriptionurl: 'https://example.org/p', mime: 'image/jpeg', width: 900, extmetadata: { LicenseShortName: { value: license }, Artist: { value: '<a href="x">Автор</a>' } } },
+      { thumburl: 'https://example.org/wikipedia/commons/t.jpg?x=1', descriptionurl: 'https://example.org/p', mime, width, extmetadata: { LicenseShortName: { value: license }, Artist: { value: '<a href="x">Автор</a>' } } },
     ],
   });
-  const body = { query: { pages: { 1: page('CC BY-SA 4.0'), 2: page('Fair use'), 3: page('CC BY-NC 4.0') } } };
+  const body = { query: { pages: { 1: page('CC BY-SA 4.0'), 2: page('Fair use'), 3: page('CC BY-NC 4.0'), 4: page('CC0', 'image/svg+xml', 300), 5: page('CC0', 'image/jpeg', 300) } } };
   const search = commonsSearch(async () => Response.json(body), async () => undefined);
-  expect(await search('test')).toMatchObject([{ license: 'CC BY-SA 4.0', creator: 'Автор', url: 'https://example.org/wikipedia/commons/t.jpg' }]);
+  expect(await search('test')).toMatchObject([{ license: 'CC BY-SA 4.0', creator: 'Автор', url: 'https://example.org/wikipedia/commons/t.jpg' }, { license: 'CC0' }]);
 });
 
 it('looks up one Wikimedia record by its name', async () => {

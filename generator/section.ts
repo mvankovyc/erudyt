@@ -181,6 +181,7 @@ export async function writeSection(
   if (shop.stopAfter === 'text') return { problems: [] };
 
   let photos = await saved(store, path('3-photos'), placedSchema);
+  let newPhotos = !photos;
   if (!photos) {
     log(`${label}: фоторедактор добирає фото`);
     photos = await choosePhotos(shop, job.id, text.steps, photoQueries(research, job));
@@ -200,6 +201,8 @@ export async function writeSection(
   let open = before?.open ?? [];
   /** What the last fact check found, so that the next one only follows it up. */
   let reviewed = before?.reviewed ?? [];
+  /** The text and the questions passed in an earlier run, so only new photos are left. */
+  const passed = before !== undefined && open.length === 0;
   for (let corrections = 0; ; ) {
     if (open.length > 0) {
       if (corrections === team.settings.corrections) break;
@@ -217,7 +220,12 @@ export async function writeSection(
     open = structureProblems(text, quiz, research);
     if (open.length === 0) {
       log(`${label}: фактчекер перевіряє`);
-      const found = await checkFacts(team, job, research, { text, quiz, photos }, reviewed);
+      const found = await checkFacts(team, job, research, { text, quiz, photos }, {
+        earlier: reviewed,
+        passed,
+        newPhotos,
+      });
+      newPhotos = false;
       const wrong = found.filter((item) => item.part === 'photo');
       if (wrong.length > 0) {
         // A doubtful photo is simply left out. That needs no other agent.
@@ -522,18 +530,22 @@ async function checkFacts(
   job: Assignment,
   research: Research,
   { text, quiz, photos }: { text: Text; quiz: Quiz; photos: Placed[] },
-  earlier: Problem[],
+  { earlier, passed, newPhotos }: { earlier: Problem[]; passed: boolean; newPhotos: boolean },
 ): Promise<Problem[]> {
   const limit = team.settings.agents.factchecker.searches;
+  const followUp = earlier.length > 0 || passed;
   const { value } = await team.ask('factchecker', {
     name: 'check',
     input: `Етап 2: готовий розділ. Рубрика: ${TOPIC_LABELS[job.topic]}. Тема: ${job.subject.name}. Станом на ${job.date}.
 ${
-  earlier.length > 0
-    ? `Матеріал уже перевірено й виправлено. Перевір лише, чи усунуто ці проблеми і чи виправлення не додали нових помилок. Решту не перевіряй знову.\n${bullets(earlier.map(describe))}`
+  passed
+    ? 'Текст і запитання вже пройшли перевірку. Перевір лише фото.'
+    : earlier.length > 0
+    ? `Матеріал уже перевірено й виправлено. Перевір лише, чи усунуто ці проблеми і чи виправлення не додали нових помилок. Решту не перевіряй знову${newPhotos ? ', крім фото' : ''}.\n${bullets(earlier.map(describe))}`
     : `Перевір увесь матеріал і назви всі проблеми одразу. Обов'язково мало бути розкрито: ${team.settings.coverage[job.topic]}.`
 }
-part: text, quiz або photo. number: номер кроку чи запитання з 1 (для фото номер кроку), або 0, якщо йдеться про матеріал загалом. Фото з хибним підписом буде вилучено.
+part: text, quiz або photo. number: номер кроку чи запитання з 1 (для фото номер кроку), або 0, якщо йдеться про матеріал загалом. Оцінюй лише те, що побачить читач: текст, запитання й підписи. Помилки в переліку фактів дослідника читач не бачить, тож не називай їх, якщо в тексті все правильно.
+Фото: ліцензію й автора вже перевірив код, і застосунок показує їх поруч. Запис «посилання» лише веде на сторінку оригіналу, нічого не відтворює й дозволу не потребує. serious: true став лише тоді, коли зображено не те або підпис хибний: таке фото буде вилучено без виправлення. Неповний підпис чи бажання додати ще одне фото познач false.
 
 Факти дослідника та їхні джерела:
 ${factsWithSources(research)}
@@ -545,9 +557,9 @@ ${JSON.stringify(text)}
 ${JSON.stringify(quiz)}
 
 Фото:
-${photos.map(({ stepNumber, media }) => `Крок ${stepNumber}: ${media.caption} | ${media.alt} | ${media.creditUrl ?? media.url ?? ''}`).join('\n') || 'немає'}`,
+${photos.map(({ stepNumber, media }) => `Крок ${stepNumber}, ${media.kind === 'link' ? 'посилання' : 'зображення'}: ${media.caption} | ${media.alt} | ${[media.creator, media.license, media.creditUrl ?? media.url].filter(Boolean).join(', ')}`).join('\n') || 'немає'}`,
     schema: checkSchema,
-    searches: earlier.length > 0 ? Math.ceil(limit / 2) : limit,
+    searches: followUp ? Math.ceil(limit / 2) : limit,
   });
   return value.problems
     .filter((item) => item.serious)
@@ -581,7 +593,8 @@ function toSection(
   }
   const readingList = reading.map(({ sourceNumber, passage, task, minutes }) => {
     const { title, url } = research.sources[sourceNumber - 1]!;
-    return `- [${title.replace(/[[\]\n]/g, ' ')}](<${url}>): ${passage}. ${task} (${minutes} хв)`;
+    const where = tidyText(passage).replace(/\.$/, '');
+    return `- [${title.replace(/[[\]\n]/g, ' ')}](<${url}>): ${where}. ${tidyText(task)} (${minutes} хв)`;
   });
   const markdownOf = (markdown: string, index: number) =>
     index === text.steps.length - 1 && readingList.length > 0

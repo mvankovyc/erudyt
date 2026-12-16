@@ -6,7 +6,7 @@
     "factchecker": { "model": "gpt-6.2-sol", "searches": 4 },
     "photoeditor": { "model": "gpt-6.2-sol", "searches": 4 }
   },
-  "maxDollars": 4,
+  "maxDollars": 6,
   "searchMinutes": 5,
   "corrections": 2,
   "coverage": {
