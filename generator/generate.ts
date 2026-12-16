@@ -14,7 +14,6 @@ import {
   CONTRACT_VERSION,
   issueSchema,
   sectionSchema,
-  TOPIC_LABELS,
   TOPICS,
   type Issue,
   type Section,
@@ -32,7 +31,7 @@ import {
   writeSection,
   type StopAfter,
 } from './section';
-import { choosePlan, namesOf, readLists, upcoming } from './topics';
+import { choosePlan, englishName, namesOf, readLists, TOPIC_NAMES, upcoming } from './topics';
 
 export interface Tools {
   store: Store;
@@ -104,7 +103,7 @@ export async function generateIssue(
 
   const same = trial ? undefined : index.issues.find((item) => item.unlocksAt === unlocksAt);
   if (same) {
-    log(`Випуск на ${date} уже є: ${same.id}`);
+    log(`The issue for ${date} already exists: ${same.id}`);
     return { kind: 'exists', id: same.id };
   }
 
@@ -122,14 +121,14 @@ export async function generateIssue(
     await save(store, planPath, plan);
   }
   const names = namesOf(plan);
-  log(`Теми: ${names.join(', ')}`);
+  log(`Topics: ${TOPICS.flatMap((topic) => (plan[topic] ? englishName(plan[topic]) : [])).join(', ')}`);
 
   const sections: Section[] = [];
   const problems: string[] = [];
   for (const topic of TOPICS) {
     const subject = plan[topic];
     if (!subject) {
-      log(`${TOPIC_LABELS[topic]}: теми у списку закінчилися, випуск буде без цього розділу`);
+      log(`${TOPIC_NAMES[topic]}: the topic list has run out, so the issue will not have this section`);
       continue;
     }
     const dir = `work/${id}/${topic}`;
@@ -139,7 +138,7 @@ export async function generateIssue(
       let section = await saved(store, path, sectionSchema);
       if (!section) {
         const result = await writeSection({ ...tools, team, stopAfter }, job);
-        problems.push(...result.problems.map((problem) => `${TOPIC_LABELS[topic]}: ${problem}`));
+        problems.push(...result.problems.map((problem) => `${TOPIC_NAMES[topic]}: ${problem}`));
         if (!result.section) continue;
         section = result.section;
         if (result.problems.length === 0) await save(store, path, section);
@@ -147,8 +146,8 @@ export async function generateIssue(
       sections.push(section);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
-      log(`  помилка: ${message}`);
-      problems.push(`${TOPIC_LABELS[topic]}: ${message}`);
+      log(`  error: ${message}`);
+      problems.push(`${TOPIC_NAMES[topic]}: ${message}`);
       if (isFinal(cause)) break;
     }
   }
@@ -173,7 +172,7 @@ export async function generateIssue(
   }
   if (problems.length > 0 || !checked.success) {
     await save(store, `drafts/${id}.json`, { problems, issue: candidate });
-    log(`Збережено чернетку, проблем: ${problems.length}`);
+    log(`Draft saved, problems: ${problems.length}`);
     return { kind: 'draft', id, problems };
   }
 
@@ -229,8 +228,8 @@ export async function generateRevision(tools: Tools): Promise<number> {
   const team = await createTeam(store, model);
   const { value } = await team.ask('quizmaker', {
     name: 'fresh_questions',
-    input: `Учень помилився в цих запитаннях. Для кожного напиши одне нове запитання, яке перевіряє ту саму думку з іншого боку. Спирайся лише на поданий текст кроку.
-${sync.mistakes.map((item, index) => `${index + 1}. [${item.sectionTitle}] Запитання: ${item.prompt}\nТекст: ${item.stepText}`).join('\n\n')}`,
+    input: `The learner answered these questions wrongly. For each one write one new question in Ukrainian that tests the same idea from another side. Rely only on the given text of the step.
+${sync.mistakes.map((item, index) => `${index + 1}. [${item.sectionTitle}] Question: ${item.prompt}\nText: ${item.stepText}`).join('\n\n')}`,
     schema: freshSchema,
     searches: 0,
   });

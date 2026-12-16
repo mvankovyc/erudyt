@@ -65,15 +65,15 @@ export function magazine(issue: Issue, review: readonly Question[]): string {
 }
 
 /** The list of everything that has been published, newest first. */
-export const catalogue = (index: ContentIndex): string => `# Усі випуски
+export const catalogue = (index: ContentIndex): string => `# All issues
 
-Цей файл створюється автоматично. Опубліковані випуски генератор ніколи не видаляє.
+This file is created automatically. The generator never deletes a published issue.
 
 ${[...index.issues]
   .reverse()
   .map(
     (item) =>
-      `- [${item.trial ? 'Пробний випуск' : 'Випуск'} ${item.number}: ${item.topics.join(' · ')}](${item.id}.md)`,
+      `- [${item.trial ? 'Trial issue' : 'Issue'} ${item.number}: ${item.topics.join(' · ')}](${item.id}.md)`,
   )
   .join('\n')}
 `;

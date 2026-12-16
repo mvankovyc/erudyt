@@ -72,7 +72,7 @@ const responseSchema = z.object({
   usage: z.looseObject({ input_tokens: z.number(), output_tokens: z.number() }).nullish(),
 });
 
-export const STOPPED_SEARCH = 'Пошук зупинено';
+export const STOPPED_SEARCH = 'Search stopped';
 
 const RETRYABLE = new Set([408, 409, 429, 500, 502, 503, 504]);
 
@@ -92,8 +92,8 @@ export function openAiModel(options: {
   async function send(body: string, minutes: number, searching: boolean): Promise<unknown> {
     const deadline = AbortSignal.timeout(minutes * 60_000);
     for (let attempt = 1; ; attempt += 1) {
-      if (usage.calls >= maxCalls) throw new Error(`Досягнуто межі: ${maxCalls} запитів до OpenAI`);
-      if (usage.dollars >= maxDollars) throw new Error(`Досягнуто межі витрат: $${maxDollars}`);
+      if (usage.calls >= maxCalls) throw new Error(`Request limit reached: ${maxCalls} OpenAI requests`);
+      if (usage.dollars >= maxDollars) throw new Error(`Spending limit reached: $${maxDollars}`);
       usage.calls += 1;
       let failure: string;
       try {
@@ -104,12 +104,12 @@ export function openAiModel(options: {
           signal: deadline,
         });
         if (response.ok) return await response.json();
-        failure = `OpenAI відповів ${response.status}: ${(await response.text()).slice(0, 300)}`;
+        failure = `OpenAI responded ${response.status}: ${(await response.text()).slice(0, 300)}`;
         if (!RETRYABLE.has(response.status)) throw new Error(failure, { cause: 'final' });
       } catch (cause) {
         if (cause instanceof Error && cause.cause === 'final') throw cause;
         if (deadline.aborted) {
-          throw new Error(`${searching ? STOPPED_SEARCH : 'Запит зупинено'}: понад ${minutes} хв`);
+          throw new Error(`${searching ? STOPPED_SEARCH : 'Request stopped'}: over ${minutes} min`);
         }
         failure = cause instanceof Error ? cause.message : String(cause);
       }
@@ -161,12 +161,12 @@ export function openAiModel(options: {
         (tokensIn * priceIn + tokensOut * priceOut) / 1e6 + searched.length * SEARCH_PRICE;
       usage.dollars += cost;
       usage.dollarsByAgent[agent] = (usage.dollarsByAgent[agent] ?? 0) + cost;
-      if (response.status !== 'completed') throw new Error(`Відповідь «${name}» не завершено`);
+      if (response.status !== 'completed') throw new Error(`The answer “${name}” was not completed`);
       const text = response.output
         .filter((item) => item.type === 'message')
         .flatMap((item) => item.content ?? [])
         .find((part) => part.type === 'output_text')?.text;
-      if (!text) throw new Error(`Порожня відповідь «${name}»`);
+      if (!text) throw new Error(`Empty answer “${name}”`);
       return {
         value: schema.parse(JSON.parse(text)),
         consulted: searched

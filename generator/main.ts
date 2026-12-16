@@ -44,15 +44,15 @@ const isStop = (value: string): value is StopAfter => STOPS.includes(value);
 const trial = process.argv.includes('--trial');
 const requested = process.argv.find((item) => item.startsWith('--stop-after='))?.split('=')[1];
 if (requested && requested !== 'none' && !isStop(requested)) {
-  throw new Error(`Невідомий етап: ${requested}`);
+  throw new Error(`Unknown stage: ${requested}`);
 }
 const stopAfter = requested && isStop(requested) ? requested : undefined;
 
 const apiKey = process.env['OPENAI_API_KEY'] ?? '';
 const content = process.env['CONTENT_DIR'];
-if (!content) throw new Error('Потрібна змінна CONTENT_DIR');
+if (!content) throw new Error('CONTENT_DIR is not set');
 // Looking at the coming topics is free and needs no key.
-if (!apiKey && stopAfter !== 'topics') throw new Error('Потрібна змінна OPENAI_API_KEY');
+if (!apiKey && stopAfter !== 'topics') throw new Error('OPENAI_API_KEY is not set');
 
 const store = fileStore(resolve(content));
 const { maxDollars } = await readSettings(store);
@@ -74,26 +74,26 @@ const tools = {
 
 try {
   const outcome = await generateIssue(tools, { trial, stopAfter });
-  log(`Результат: ${outcome.kind} ${outcome.id}`);
+  log(`Result: ${outcome.kind} ${outcome.id}`);
   if (outcome.kind === 'draft') {
     for (const problem of outcome.problems) log(`- ${problem}`);
     process.exitCode = 1;
   }
   if (!trial && !stopAfter) {
     try {
-      log(`Нових запитань для повторення: ${await generateRevision(tools)}`);
+      log(`New review questions: ${await generateRevision(tools)}`);
     } catch (cause) {
       // Revision is an extra and must not hide a finished issue.
-      log(`Запитання для повторення не створено: ${String(cause)}`);
+      log(`Review questions were not created: ${String(cause)}`);
       process.exitCode = 1;
     }
   }
 } catch (cause) {
-  log(`Помилка: ${cause instanceof Error ? cause.message : String(cause)}`);
+  log(`Error: ${cause instanceof Error ? cause.message : String(cause)}`);
   process.exitCode = 1;
 } finally {
   if (usage.calls > 0) {
-    log(`Запитів: ${usage.calls}, пошуків: ${usage.searches}. Приблизно $${usage.dollars.toFixed(2)}:`);
+    log(`Requests: ${usage.calls}, searches: ${usage.searches}. Approximate cost: $${usage.dollars.toFixed(2)}`);
     for (const [agent, dollars] of Object.entries(usage.dollarsByAgent)) {
       log(`  ${agent}: $${dollars.toFixed(2)}`);
     }

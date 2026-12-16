@@ -222,7 +222,7 @@ export async function syncLibrary(db: ErudytDb, connection: Connection): Promise
     const response = await call(connection, `${LIBRARY_PATH}/${name}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: `Зберегти випуск ${issue.number}`, content: toBase64(text) }),
+      body: JSON.stringify({ message: `Save issue ${issue.number}`, content: toBase64(text) }),
     });
     if (!response.ok) throw new Error(`Не вдалося зберегти копію випуску ${issue.number}`);
   }
@@ -250,7 +250,7 @@ export async function uploadSync(db: ErudytDb, connection: Connection): Promise<
   const response = await call(connection, SYNC_PATH, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message: 'Оновити дані застосунку', content, ...(sha ? { sha } : {}) }),
+    body: JSON.stringify({ message: 'Update app data', content, ...(sha ? { sha } : {}) }),
   });
   if (!response.ok) throw new Error('Не вдалося передати теми. Ключу потрібен дозвіл на запис.');
 }

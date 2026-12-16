@@ -1,8 +1,8 @@
-# Модні доми
+# Fashion houses
 
-Порядок: наскільки тема відома у світі. Враховано кількість мовних розділів Вікіпедії зі статтею про неї (грудень 2026).
+Order: how well known the subject is worldwide, measured by how many language editions of Wikipedia have an article about it (December 2026).
 
-Береться найвищий рядок, якого ще не було. Переставляйте, видаляйте або додавайте рядки.
+The highest line that has not been used yet is taken. Move, delete or add lines. The first name is used in the lesson; the one in brackets in reports.
 
 - Gucci
 - Louis Vuitton

@@ -9,6 +9,15 @@ export interface Subject {
 /** A topic is missing once its list has run out. The issue is then shorter. */
 export type Plan = Partial<Record<Topic, Subject>>;
 
+/** For reports and instructions. Lessons use the Ukrainian names. */
+export const TOPIC_NAMES: Record<Topic, string> = {
+  country: 'Country',
+  fashion: 'Fashion house',
+  art: 'Painter',
+  science: 'Science',
+};
+export const englishName = ({ name, original }: Subject) => original ?? name;
+
 const LISTS = ['country', 'fashion', 'art', 'quantum', 'psychology', 'neuroscience'] as const;
 type ListName = (typeof LISTS)[number];
 export type TopicLists = Record<ListName, Subject[]>;
@@ -61,7 +70,7 @@ export function choosePlan(lists: TopicLists, past: readonly string[], issueNumb
   };
   const plan: Plan = {};
   for (const topic of TOPICS) if (found[topic]) plan[topic] = found[topic];
-  if (Object.keys(plan).length === 0) throw new Error('У списках тем не лишилося нічого нового');
+  if (Object.keys(plan).length === 0) throw new Error('The topic lists have nothing new left');
   return plan;
 }
 
@@ -77,16 +86,16 @@ export function upcoming(lists: TopicLists, past: readonly string[], next: numbe
     try {
       plan = choosePlan(lists, used, number);
     } catch (cause) {
-      lines.push(`- **Випуск ${number}:** ${(cause as Error).message}`);
+      lines.push(`- **Issue ${number}:** ${(cause as Error).message}`);
       break;
     }
-    const names = namesOf(plan);
-    used.push(...names);
-    lines.push(`- **Випуск ${number}:** ${names.join(' · ')}`);
+    used.push(...namesOf(plan));
+    const names = TOPICS.flatMap((topic) => (plan[topic] ? englishName(plan[topic]) : []));
+    lines.push(`- **Issue ${number}:** ${names.join(' · ')}`);
   }
-  return `# Наступні випуски
+  return `# Coming issues
 
-Цей файл створюється автоматично. Щоб змінити порядок, переставте рядки у файлах папки \`topics\`.
+This file is created automatically. To change the order, move lines in the files of the \`topics\` folder.
 
 ${lines.join('\n')}
 `;

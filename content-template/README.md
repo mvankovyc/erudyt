@@ -1,63 +1,62 @@
-# Керування випусками
+# Managing the issues
 
-Усе тут можна змінювати просто на GitHub: відкрийте файл, натисніть олівець, збережіть. Зміни діють із наступного запуску.
+You can change everything here on GitHub: open a file, click the pencil, save. Changes apply from the next run. Lessons are written in Ukrainian; everything else is in English.
 
-## Теми: `topics/`
+## Topics: `topics/`
 
-Списки впорядковані за популярністю. Генератор щоразу бере **найвищу тему, якої ще не було**.
+The lists are ordered by popularity. The generator always takes the **highest subject that has not been used yet**.
 
-- Переставте рядок вище, щоб тема з'явилася раніше.
-- Видаліть рядок, щоб тема не з'являлася.
-- Додайте рядок у вигляді `- Назва (Original name)`.
+- Move a line up to get the subject sooner.
+- Delete a line to leave the subject out.
+- Add a line in the form `- Українська назва (Original name)`.
 
-Кожна рубрика має до 100 тем (наука: 100 разом у трьох галузях). Коли список закінчується, випуск виходить без цього розділу, доки ви не додасте нові рядки.
+Each category has up to 100 subjects (science: 100 in total across three fields). When a list runs out, issues come out without that section until you add new lines.
 
-`upcoming.md` показує наступні десять випусків. Він оновлюється під час кожного запуску.
+`upcoming.md` shows the next ten issues. It is updated on every run.
 
-## Де зберігаються випуски
+## Where issues are stored
 
-| Папка | Що в ній |
+| Folder | Contents |
 |---|---|
-| `issues/` | Готові випуски для застосунку |
-| `magazines/` | Ті самі випуски для читання просто на GitHub. Почніть із `magazines/README.md` |
-| `library/` | Випуски, які ви самі додали або змінили на телефоні |
-| `drafts/`, `work/` | Незавершені випуски та результат кожного агента |
-| `archive/` | Попередня версія, якщо випуск колись довелося створити заново |
+| `issues/` | Finished issues for the app |
+| `magazines/` | The same issues, readable on GitHub. Start with `magazines/README.md` |
+| `library/` | Issues you added or edited on the phone |
+| `drafts/`, `work/` | Unfinished issues and the result of every agent |
+| `archive/` | The earlier version, if an issue ever had to be created again |
+| `reports/` | The log and cost of every run that contacted OpenAI |
 
-Ніхто з агентів не може нічого видалити, а GitHub зберігає історію всіх змін.
+No agent can delete anything, and GitHub keeps the history of every change.
 
-## Агенти: `agents/`
+## Agents: `agents/`
 
-| Файл | Хто це | Що робить |
-|---|---|---|
-| `researcher.md` | Дослідник | Шукає факти й джерела. Єдиний, хто вирішує, на що спиратися |
-| `writer.md` | Автор | Пише текст лише з фактів дослідника |
-| `quizmaker.md` | Методист | Складає запитання лише за готовим текстом |
-| `factchecker.md` | Фактчекер | Двічі: спершу факти дослідника, потім готовий розділ із запитаннями й підписами |
-| `photoeditor.md` | Фоторедактор | Шукає в мережі оригінальні зображення, потім обирає фото й пише підписи |
+| File | Role |
+|---|---|
+| `researcher.md` | Finds facts and sources. Nothing else may be relied on |
+| `writer.md` | Writes the text, using only the researcher's facts |
+| `quizmaker.md` | Writes questions, using only the finished text |
+| `factchecker.md` | Works twice: first on the facts, then on the finished section with its questions and captions |
+| `photoeditor.md` | Searches the web for original images, then picks photos and writes captions |
 
-Порядок: дослідник → фактчекер → автор → фоторедактор → методист → фактчекер. Файли ролей використовуються дослівно. `agents/README.md` є описом для людей, генератор його не читає.
+Order: researcher → fact-checker → writer → photo editor → quiz maker → fact-checker. The role files are used word for word. `agents/README.md` is a description for people; the generator does not read it.
 
-Без ШІ, звичайним кодом: вибір тем, перевірка посилань, перевірка ліцензій фото у Wikimedia і рішення, що проходить далі. У випуск потрапляють лише фото з підтвердженою ліцензією, інші знахідки стають посиланням на оригінал. Перегляд наступних тем безкоштовний.
+Plain code, without AI: choosing topics, checking links, checking photo licences on Wikimedia and deciding what passes. Only photos with a confirmed licence appear in an issue; other finds become a link to the original. Previewing the coming topics is free.
 
-## Налаштування: `settings.json`
+## Settings: `settings.json`
 
-- `agents`: модель OpenAI і найбільша кількість пошуків для кожного агента. Для запитань стоїть дешевша модель.
-- `maxDollars`: після такої суми запуск зупиняється. Останній запит може трохи її перевищити.
-- `searchMinutes`: пошук, що триває довше, зупиняється й не повторюється. Зібране раніше зберігається.
-- `corrections`: скільки разів виправляти розділ.
-- `coverage`: що обов'язково має бути в кожній рубриці.
+- `agents`: the OpenAI model and the most searches per request for each agent.
+- `maxDollars`: a run stops after spending this much. The last request may go slightly over.
+- `searchMinutes`: a longer search is stopped and not repeated. What was collected before is kept.
+- `corrections`: how many times a section may be corrected in one run.
+- `coverage`: what every section has to cover.
 
-## Зупинитися й подивитися
+## Stop and look
 
-Під час ручного запуску виберіть `stop_after`:
+When you start a run by hand, choose `stop_after`:
 
-- `topics`: лише показати наступні теми, безкоштовно.
-- `research`: зібрати факти й зупинитися.
-- `text`: написати текст і зупинитися.
+- `topics`: only show the coming topics, free.
+- `research`: collect the facts and stop.
+- `text`: write the text and stop.
 
-Результат лежить у `work/<випуск>/<рубрика>/`. Його можна виправити вручну. Запустіть ще раз із тим самим `trial` і `none`, щоб продовжити.
+The result is in `work/<issue>/<category>/`. You can correct it by hand. Run again with the same `trial` setting and `none` to continue.
 
-Кожен агент має свій файл: `1-research.json`, `2-text.json`, `3-photos.json`, `4-quiz.json`, `5-check.json`, `6-section.json`. Щоб агент зробив роботу заново, видаліть його файл **і всі наступні**. Щоб змінити теми вже розпочатого випуску, видаліть усю його папку.
-
-Журнал і вартість кожного запуску зберігаються в `reports/`.
+Every stage has its own file: `1-research.json`, `2-text.json`, `3-photos.json`, `4-quiz.json`, `5-check.json`, `6-section.json`. To have a stage done again, delete its file **and all later ones**. To change the topics of an issue that has been started, delete its whole folder.

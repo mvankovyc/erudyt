@@ -59,7 +59,7 @@ export async function choosePhotos(
     return await findPhotos(tools, sectionId, steps, queries);
   } catch (cause) {
     if (isFinal(cause)) throw cause;
-    tools.log(`  фото пропущено: ${cause instanceof Error ? cause.message : String(cause)}`);
+    tools.log(`  photos skipped: ${cause instanceof Error ? cause.message : String(cause)}`);
     return [];
   }
 }
@@ -81,8 +81,8 @@ async function searchWeb(tools: PhotoTools, steps: readonly WrittenStep[]): Prom
   try {
     const { value, consulted } = await tools.team.ask('photoeditor', {
       name: 'photo_search',
-      input: `Етап 1: пошук. Знайди для кожного кроку 1–2 сторінки з оригінальним зображенням: запис музею, архіву, офіційного сайту або сторінку файлу на Wikimedia Commons (https://commons.wikimedia.org/wiki/File:…), якщо зображення там є. pageUrl: сторінка запису, яку ти справді знайшов пошуком, а не файл зображення. title: що це за зображення. instruction: одне-два речення українською, на що подивитися.
-Кроки:
+      input: `Stage 1: search. For every step find 1–2 pages with an original image: a museum or archive record, an official site, or the file page on Wikimedia Commons (https://commons.wikimedia.org/wiki/File:…) if the image is there. pageUrl: the page of the record that you really found by searching, not an image file. title: what the image is, in Ukrainian. instruction: one or two sentences in Ukrainian on what to look at.
+Steps:
 ${listSteps(steps)}`,
       schema: findsSchema,
     });
@@ -98,11 +98,11 @@ ${listSteps(steps)}`,
           (await linkWorks(find.pageUrl, tools.checkLink, opened)));
       if (real) finds.push(find);
     }
-    tools.log(`  знайдено в мережі: ${finds.length} з ${value.finds.length}`);
+    tools.log(`  found on the web: ${finds.length} of ${value.finds.length}`);
     return finds;
   } catch (cause) {
     if (isFinal(cause)) throw cause;
-    tools.log(`  пошук у мережі пропущено: ${cause instanceof Error ? cause.message : String(cause)}`);
+    tools.log(`  web search skipped: ${cause instanceof Error ? cause.message : String(cause)}`);
     return [];
   }
 }
@@ -127,13 +127,13 @@ async function findPhotos(
     for (const query of [...records, ...(wanted[index] ?? [])]) {
       if (count >= 3) break;
       if (Date.now() > deadline) {
-        tools.log('  пошук фото зупинено: минув дозволений час');
+        tools.log('  photo search stopped: time limit reached');
         break;
       }
       const found = (await tools.photos(query)).filter(
         (photo) => !candidates.some((item) => item.url === photo.url),
       );
-      tools.log(`  фото «${query}»: ${found.length}`);
+      tools.log(`  photos for “${query}”: ${found.length}`);
       for (const photo of found.slice(0, 3 - count)) {
         const image = await tools.loadImage(photo.url);
         if (!image) continue;
@@ -161,7 +161,7 @@ async function findPhotos(
     };
     return [{ stepNumber, media }];
   });
-  tools.log(`  обрано фото: ${embedded.length} з ${candidates.length}, посилань: ${placed.length - embedded.length}`);
+  tools.log(`  photos chosen: ${embedded.length} of ${candidates.length}, links: ${placed.length - embedded.length}`);
   return placed;
 }
 
@@ -174,11 +174,11 @@ async function pickPhotos(
 ): Promise<Placed[]> {
   const { value } = await tools.team.ask('photoeditor', {
     name: 'photos',
-    input: `Етап 2: вибір. Для кожного кроку обери щонайбільше одне фото, яке точно показує те, про що йдеться. Напиши підпис (caption) і опис для незрячих (alt). Зображення подано в порядку номерів.
-Кроки:
+    input: `Stage 2: choice. For every step pick at most one photo that shows exactly what the step is about. Write a caption and a description for blind readers (alt), both in Ukrainian. The pictures are given in the order of their numbers.
+Steps:
 ${listSteps(steps)}
-Кандидати:
-${candidates.map((item, index) => `${index + 1}. знайдено для кроку ${item.step}: ${item.description}`).join('\n')}`,
+Candidates:
+${candidates.map((item, index) => `${index + 1}. found for step ${item.step}: ${item.description}`).join('\n')}`,
     schema: photoSchema,
     searches: 0,
     images: candidates.map((item) => item.image),

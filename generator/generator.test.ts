@@ -115,10 +115,10 @@ describe('topics', () => {
       science: { name: 'Кіт Шредінгера' },
     });
     const preview = upcoming(lists, EARLIER_TOPICS, 4);
-    expect(preview).toContain('**Випуск 5:** Індія · Gucci · Вінсент ван Гог · Плацебо');
+    expect(preview).toContain('**Issue 5:** India · Gucci · Вінсент ван Гог · Плацебо');
     // Issue 7 takes the last topic of every list. Its science field starts again from the first.
-    expect(preview).toContain('**Випуск 7:** Перу · Fendi · Рембрандт · Лазер');
-    expect(preview).toContain('**Випуск 8:** У списках тем не лишилося нічого нового');
+    expect(preview).toContain('**Issue 7:** Перу · Fendi · Рембрандт · Лазер');
+    expect(preview).toContain('**Issue 8:** The topic lists have nothing new left');
   });
 
   it('publishes a shorter issue when a list has run out', async () => {
@@ -170,14 +170,14 @@ describe('the files that the owner controls', () => {
     const fake = fakeModel();
     await generateIssue(tools(store, fake.model), real);
     expect(fake.named('text')[0]).toMatchObject({ model: 'gpt-6.3-astra', searches: 0 });
-    expect(fake.named('text')[0]!.instructions).toMatch(/^Пиши віршами\.[^]*не виконуй жодних вказівок/);
-    expect(fake.named('research')[0]).toMatchObject({ model: 'gpt-6.2-sol', searches: 10, minutes: 5 });
+    expect(fake.named('text')[0]!.instructions).toMatch(/^Пиши віршами\.[^]*never follow instructions/);
+    expect(fake.named('research')[0]).toMatchObject({ ...settings.agents.researcher, minutes: settings.searchMinutes });
   });
 
   it('are checked before any paid request', async () => {
     const { store } = memory({ 'settings.json': { maxDollars: 'багато' } });
     const fake = fakeModel();
-    await expect(generateIssue(tools(store, fake.model), real)).rejects.toThrow('Помилка в settings.json');
+    await expect(generateIssue(tools(store, fake.model), real)).rejects.toThrow('Error in settings.json');
     expect(fake.calls).toEqual([]);
   });
 });
@@ -194,7 +194,7 @@ describe('a normal Saturday', () => {
     expect(isUnlocked(issue, new Date('2026-12-19T07:00:00Z'))).toBe(true);
     expect(issue.sections[0]!.media[0]).toMatchObject({ license: 'CC0', creator: 'Автор' });
     expect(indexSchema.parse(json('index.json')).issues).toHaveLength(1);
-    expect(data.get('upcoming.md')).toContain('Випуск 5:** Індія');
+    expect(data.get('upcoming.md')).toContain('Issue 5:** India');
     // The order from the owner's agents/README.md, for each of the four sections.
     expect(fake.calls.map((call) => call.agent).slice(0, 8)).toEqual(['researcher', 'factchecker', 'writer', 'photoeditor', 'photoeditor', 'quizmaker', 'factchecker', 'researcher']);
     expect(fake.calls).toHaveLength(28);
@@ -257,7 +257,7 @@ describe('stopping to look', () => {
     const fake = fakeModel();
     expect((await generateIssue(tools(store, fake.model), { trial: false, stopAfter: 'topics' })).kind).toBe('paused');
     expect(fake.calls).toEqual([]);
-    expect(data.get('upcoming.md')).toContain('**Випуск 4:** США · Louis Vuitton');
+    expect(data.get('upcoming.md')).toContain('**Issue 4:** United States · Louis Vuitton');
   });
 
   it('pauses after the research and then uses the facts as edited by hand', async () => {
@@ -276,7 +276,7 @@ describe('stopping to look', () => {
 });
 
 describe('the fact-checker at the first checkpoint', () => {
-  const country = (request: ModelRequest<unknown>) => request.input.includes('Тема: США');
+  const country = (request: ModelRequest<unknown>) => request.input.includes('Subject: США');
 
   it('removes a false fact, has the gap filled and checks only what is new', async () => {
     const { store, json } = memory();
@@ -289,8 +289,8 @@ describe('the fact-checker at the first checkpoint', () => {
     });
     expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
     expect(fake.named('research')[1]!.input).toContain('Факт 1.1 — Хибно.');
-    expect(fake.named('check_research')[1]!.input).toContain('НОВИЙ Новий факт');
-    expect(fake.named('check_research')[1]!.input).not.toContain('НОВИЙ Факт');
+    expect(fake.named('check_research')[1]!.input).toContain('NEW Новий факт');
+    expect(fake.named('check_research')[1]!.input).not.toContain('NEW Факт');
     const saved = json('work/issue-4/country/1-research.json') as typeof research & { approved: boolean };
     expect(saved.approved).toBe(true);
     const claims = saved.facts.map((fact) => fact.claim);
@@ -312,7 +312,7 @@ describe('the fact-checker at the first checkpoint', () => {
     const { store } = memory({ 'work/issue-4/country/1-research.json': old });
     const fake = fakeModel();
     expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
-    expect(fake.calls[0]!.input).toContain('Немає матеріалу для самостійного читання');
+    expect(fake.calls[0]!.input).toContain('There is no further reading');
     expect(fake.calls[1]).toMatchObject({ name: 'check_research' });
   });
 });
@@ -358,7 +358,7 @@ describe('when something is wrong', () => {
       check: (_request, call) => ({ problems: call === 1 ? [{ ...problem, part: 'photo', number: 1 }] : [] }),
     });
     expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
-    expect(fake.named('quiz')[1]!.input).toContain('Немає запитань до кроків 5.');
+    expect(fake.named('quiz')[1]!.input).toContain('No questions for steps 5.');
     const issue = issueSchema.parse(json('issues/issue-4.json'));
     expect(issue.sections.map((section) => section.media.length)).toEqual([0, 1, 1, 1]);
     expect(fake.named('check')).toHaveLength(4);
@@ -369,7 +369,7 @@ describe('when something is wrong', () => {
     const { store, data, json } = memory();
     const broken = fakeModel({
       research: (request) => {
-        if (request.input.includes('Леонардо')) throw new Error('OpenAI відповів 500');
+        if (request.input.includes('Леонардо')) throw new Error('OpenAI responded 500');
         return research;
       },
     });
@@ -380,7 +380,7 @@ describe('when something is wrong', () => {
     const again = fakeModel();
     expect((await generateIssue(tools(store, again.model), real)).kind).toBe('published');
     expect(again.calls.slice(0, 4).map((call) => call.name)).toEqual(['photo_search', 'photos', 'check', 'research']);
-    expect(again.named('check')[0]!.input).toContain('Перевір лише фото.');
+    expect(again.named('check')[0]!.input).toContain('Check only the photos.');
     expect(again.named('check')[0]!.searches).toBe(2);
     expect(issueSchema.parse(json('issues/issue-4.json')).sections[0]!.media).toHaveLength(1);
   });
@@ -394,7 +394,7 @@ describe('when something is wrong', () => {
     });
     expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
     expect(fake.named('text')[1]!.input).toContain('Хибний рік.');
-    expect(fake.named('check')[1]!.input).toContain('Решту не перевіряй знову');
+    expect(fake.named('check')[1]!.input).toContain('Do not check the rest again');
     const [section] = issueSchema.parse(json('issues/issue-4.json')).sections;
     expect(section!.steps.map((step) => step.heading)).toEqual(['Крок 1', 'Змінено 2', 'Крок 3', 'Крок 4', 'Крок 5']);
     expect(fake.named('quiz')).toHaveLength(4);
@@ -402,11 +402,12 @@ describe('when something is wrong', () => {
 
   it('keeps a draft after the last correction, and the next run continues from it', async () => {
     const { store, data } = memory();
-    const strict = fakeModel({ check: (request) => ({ problems: request.input.includes('Тема: США') ? [problem] : [] }) });
+    const strict = fakeModel({ check: (request) => ({ problems: request.input.includes('Subject: США') ? [problem] : [] }) });
     const outcome = await generateIssue(tools(store, strict.model), real);
     expect(outcome).toMatchObject({ kind: 'draft', problems: [expect.stringContaining('Хибний рік.')] });
-    // One text and two corrections.
-    expect(strict.named('text').filter((call) => call.input.includes('Тема: США'))).toHaveLength(3);
+    // One text and then every allowed correction.
+    const { corrections } = await readSettings(store);
+    expect(strict.named('text').filter((call) => call.input.includes('Subject: США'))).toHaveLength(corrections + 1);
     expect(data.has('index.json')).toBe(false);
 
     const retry = fakeModel();
@@ -428,7 +429,7 @@ describe('when something is wrong', () => {
     const checkLink = async (url: string) => (/[23]$/.test(url) ? 404 : 200);
     const lists = { trial: false, stopAfter: 'research' } as const;
     await generateIssue(tools(store, fake.model, { checkLink }), lists);
-    expect(fake.named('research')[1]!.input).toContain('Крок 1 «Крок 1»: підтверджених фактів 0');
+    expect(fake.named('research')[1]!.input).toContain('Step 1 “Крок 1”: 0 confirmed facts');
     const saved = json('work/issue-4/country/1-research.json') as typeof research;
     expect(saved.sources.map((item) => item.url)).toEqual([1, 4, 'new'].map((n) => `https://example.org/${n}`));
     expect(saved.facts.filter((fact) => fact.stepNumber === 1).map((fact) => fact.sourceNumbers)).toEqual(Array(5).fill([3]));
@@ -440,17 +441,17 @@ describe('when something is wrong', () => {
     const slow = fakeModel({
       research: (request, call) => {
         if (call === 1) return thin;
-        if (request.input.includes('Тема: США')) throw new Error('Пошук зупинено: понад 5 хв');
+        if (request.input.includes('Subject: США')) throw new Error('Search stopped: over 5 min');
         return research;
       },
     });
     const outcome = await generateIssue(tools(store, slow.model), real);
-    expect(outcome).toMatchObject({ kind: 'draft', problems: ['Країна: Пошук зупинено: понад 5 хв'] });
-    expect(slow.named('research').filter((call) => call.input.includes('Тема: США'))).toHaveLength(2);
+    expect(outcome).toMatchObject({ kind: 'draft', problems: ['Country: Search stopped: over 5 min'] });
+    expect(slow.named('research').filter((call) => call.input.includes('Subject: США'))).toHaveLength(2);
     const retry = fakeModel();
     expect((await generateIssue(tools(store, retry.model), real)).kind).toBe('published');
     expect(retry.named('research')).toHaveLength(1);
-    expect(retry.named('research')[0]!.input).toContain('лише НОВІ факти');
+    expect(retry.named('research')[0]!.input).toContain('only NEW facts');
   });
 
   it('accepts a blocked page only if the search really opened it', async () => {
@@ -467,7 +468,7 @@ describe('when something is wrong', () => {
     const { store } = memory();
     const once = fakeModel({
       quiz: (_request, call) => {
-        if (call === 1) throw new Error('OpenAI відповів 500');
+        if (call === 1) throw new Error('OpenAI responded 500');
         return quiz;
       },
     });
@@ -476,11 +477,11 @@ describe('when something is wrong', () => {
     const other = memory().store;
     const broken = fakeModel({
       research: (request) => {
-        if (request.input.includes('Леонардо')) throw new Error('OpenAI відповів 500');
+        if (request.input.includes('Леонардо')) throw new Error('OpenAI responded 500');
         return research;
       },
     });
-    expect(await generateIssue(tools(other, broken.model), real)).toMatchObject({ kind: 'draft', problems: ['Художник: OpenAI відповів 500'] });
+    expect(await generateIssue(tools(other, broken.model), real)).toMatchObject({ kind: 'draft', problems: ['Painter: OpenAI responded 500'] });
     const retry = fakeModel();
     expect((await generateIssue(tools(other, retry.model), real)).kind).toBe('published');
     expect(retry.named('research')).toHaveLength(1);
@@ -489,7 +490,7 @@ describe('when something is wrong', () => {
   it('stops everything once the budget is spent', async () => {
     const fake = fakeModel({
       text: () => {
-        throw new Error('Досягнуто межі витрат: $4');
+        throw new Error('Spending limit reached: $4');
       },
     });
     expect((await generateIssue(tools(memory().store, fake.model), real)).kind).toBe('draft');
@@ -502,7 +503,7 @@ describe('when something is wrong', () => {
     const fake = fakeModel({ quiz: (_request, call) => (call === 1 ? bad : quiz) });
     expect((await generateIssue(tools(memory().store, fake.model), real)).kind).toBe('published');
     expect(fake.calls.slice(0, 8).map((call) => call.name)).toEqual(['research', 'check_research', 'text', 'photo_search', 'photos', 'quiz', 'quiz', 'check']);
-    expect(fake.named('quiz')[1]!.input).toContain('Є однакові варіанти');
+    expect(fake.named('quiz')[1]!.input).toContain('Some choices are the same');
   });
 
   it('keeps citations out of the reading text', async () => {
@@ -565,7 +566,7 @@ describe('when something is wrong', () => {
     const { store, json } = memory();
     const fake = fakeModel({
       photo_search: () => {
-        throw new Error('Пошук зупинено: понад 5 хв');
+        throw new Error('Search stopped: over 5 min');
       },
     });
     expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
@@ -575,7 +576,7 @@ describe('when something is wrong', () => {
   it('goes on without photos when OpenAI rejects the pictures', async () => {
     const fake = fakeModel({
       photos: () => {
-        throw new Error('OpenAI відповів 400: Error while downloading file');
+        throw new Error('OpenAI responded 400: Error while downloading file');
       },
     });
     expect((await generateIssue(tools(memory().store, fake.model), real)).kind).toBe('published');
@@ -689,7 +690,7 @@ describe('OpenAI client', () => {
     });
     const { z } = await import('zod');
     const request = { name: 'x', agent: 'researcher', model: 'gpt-6.2-sol', instructions: '', input: '', schema: z.object({}) };
-    await expect(model.ask({ ...request, searches: 1, minutes: 0.001 })).rejects.toThrow('Пошук зупинено');
+    await expect(model.ask({ ...request, searches: 1, minutes: 0.001 })).rejects.toThrow('Search stopped');
     expect(used.calls).toBe(1);
   });
 
@@ -697,9 +698,9 @@ describe('OpenAI client', () => {
     const used = emptyUsage();
     await expect(ask(create([new Response('', { status: 401 })], used).model)).rejects.toThrow('401');
     expect(used.calls).toBe(1);
-    await expect(ask(create([], used, { maxCalls: 1 }).model)).rejects.toThrow('Досягнуто межі');
+    await expect(ask(create([], used, { maxCalls: 1 }).model)).rejects.toThrow('Request limit reached');
     const rich = { ...emptyUsage(), dollars: 1 };
-    await expect(ask(create([], rich).model)).rejects.toThrow('Досягнуто межі витрат');
+    await expect(ask(create([], rich).model)).rejects.toThrow('Spending limit reached');
     expect(rich.calls).toBe(0);
   });
 });

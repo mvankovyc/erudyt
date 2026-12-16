@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { TOPIC_LABELS, type Section, type Topic } from '../src/contract/schema';
+import type { Section, Topic } from '../src/contract/schema';
 import type { Store, Team } from './agents';
 import { bareUrl, linkWorks, withoutTracking, type LinkCheck } from './links';
 import { choosePhotos, placedSchema, type Placed, type PhotoTools } from './photoEditor';
-import type { Subject } from './topics';
+import { englishName, TOPIC_NAMES, type Subject } from './topics';
 
 export type StopAfter = 'topics' | 'research' | 'text';
 
@@ -133,9 +133,9 @@ const savedCheckSchema = z.object({
 export const normalise = (text: string) =>
   text.toLocaleLowerCase('uk').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-const PARTS = { text: 'Крок', quiz: 'Запитання', photo: 'Фото кроку' };
+const PARTS = { text: 'Step', quiz: 'Question', photo: 'Photo of step' };
 const describe = (item: Problem) =>
-  `${PARTS[item.part]} ${item.number || '(загалом)'}: ${item.problem} Як виправити: ${item.fix}`;
+  `${PARTS[item.part]} ${item.number || '(overall)'}: ${item.problem} Fix: ${item.fix}`;
 const bullets = (items: readonly string[]) => items.map((item) => `- ${item}`).join('\n');
 
 export async function saved<T>(store: Store, path: string, schema: z.ZodType<T>) {
@@ -160,7 +160,7 @@ export async function writeSection(
   job: Assignment,
 ): Promise<{ section?: Section; problems: string[] }> {
   const { store, team, log } = shop;
-  const label = `${TOPIC_LABELS[job.topic]} «${job.subject.name}»`;
+  const label = `${TOPIC_NAMES[job.topic]} “${englishName(job.subject)}”`;
   const path = (name: string) => `${job.dir}/${name}.json`;
 
   let text = await saved(store, path('2-text'), textSchema);
@@ -174,7 +174,7 @@ export async function writeSection(
   if (shop.stopAfter === 'research') return { problems: [] };
 
   if (!text) {
-    log(`${label}: автор пише текст`);
+    log(`${label}: the writer is writing`);
     text = await writeText(team, job, research);
     await save(store, path('2-text'), text);
   }
@@ -183,7 +183,7 @@ export async function writeSection(
   let photos = await saved(store, path('3-photos'), placedSchema);
   let newPhotos = !photos;
   if (!photos) {
-    log(`${label}: фоторедактор добирає фото`);
+    log(`${label}: the photo editor is choosing photos`);
     photos = await choosePhotos(shop, job.id, text.steps, photoQueries(research, job));
     // Without photos nothing is saved, so a later run looks again.
     if (photos.length > 0) await save(store, path('3-photos'), photos);
@@ -191,7 +191,7 @@ export async function writeSection(
 
   let quiz = await saved(store, path('4-quiz'), quizSchema);
   if (!quiz) {
-    log(`${label}: методист складає запитання`);
+    log(`${label}: the quiz maker is writing questions`);
     quiz = await writeQuiz(team, job, research, text);
     await save(store, path('4-quiz'), quiz);
   }
@@ -207,7 +207,7 @@ export async function writeSection(
     if (open.length > 0) {
       if (corrections === team.settings.corrections) break;
       corrections += 1;
-      log(`${label}: виправлення ${corrections}`);
+      log(`${label}: correction ${corrections}`);
       if (open.some((item) => item.part === 'text')) {
         text = await writeText(team, job, research, { text, problems: open });
         await save(store, path('2-text'), text);
@@ -219,7 +219,7 @@ export async function writeSection(
     }
     open = structureProblems(text, quiz, research);
     if (open.length === 0) {
-      log(`${label}: фактчекер перевіряє`);
+      log(`${label}: the fact-checker is checking`);
       const found = await checkFacts(team, job, research, { text, quiz, photos }, {
         earlier: reviewed,
         passed,
@@ -229,7 +229,7 @@ export async function writeSection(
       const wrong = found.filter((item) => item.part === 'photo');
       if (wrong.length > 0) {
         // A doubtful photo is simply left out. That needs no other agent.
-        for (const item of wrong) log(`  вилучено: ${describe(item).slice(0, 400)}`);
+        for (const item of wrong) log(`  removed: ${describe(item).slice(0, 400)}`);
         photos = photos.filter(
           ({ stepNumber }) => !wrong.some(({ number }) => number === 0 || number === stepNumber),
         );
@@ -254,9 +254,9 @@ async function doResearch(
 ): Promise<Research> {
   const { team, store, log } = shop;
   const { original } = job.subject;
-  const task = `Тема: ${job.subject.name}${original ? ` (${original})` : ''}. Рубрика: ${TOPIC_LABELS[job.topic]}. Дата випуску: ${job.date}.
-Обов'язково охопи: ${team.settings.coverage[job.topic]}.
-Розплануй ${STEPS} кроків уроку. Для кожного збери 7–10 фактів (мінімум ${MIN_FACTS}), щонайменше з двох джерел. Номери кроків і джерел рахуй з 1. У photoQueries дай для кроку 1–2 запити з 2–4 слів для пошуку фото у Wikimedia Commons: конкретне місце, людина, твір або предмет, англійською або мовою оригіналу. Змінні дані подавай «станом на» дату випуску.`;
+  const task = `Subject: ${job.subject.name}${original ? ` (${original})` : ''}. Category: ${TOPIC_NAMES[job.topic]}. Publication date: ${job.date}.
+It has to cover: ${team.settings.coverage[job.topic]}.
+Plan ${STEPS} lesson steps. For each one collect 7–10 facts (at least ${MIN_FACTS}) from at least two sources. Count steps and sources from 1. In photoQueries give 1–2 queries of 2–4 words per step for a photo search on Wikimedia Commons: a specific place, person, work or object, in English or the original language. Give changing figures as of the publication date.`;
   // Facts from a run that was stopped are kept, and only the gaps are searched again.
   const partialPath = `${job.dir}/1-research-partial.json`;
   let research = (await saved(store, partialPath, savedResearchSchema)) ?? unapproved;
@@ -267,11 +267,11 @@ async function doResearch(
   const links = new Map<string, number | undefined>();
   for (let round = 1; ; round += 1) {
     if (research && problems.length === 0) {
-      log(`${label}: фактчекер перевіряє факти`);
+      log(`${label}: the fact-checker is checking the facts`);
       const verdict = await checkResearch(team, job, research, checked);
       for (const fact of research.facts) checked.add(normalise(fact.claim));
       for (const { claim, problem } of verdict.wrong) {
-        log(`  вилучено факт: ${claim} — ${problem}`.slice(0, 400));
+        log(`  fact removed: ${claim} — ${problem}`.slice(0, 400));
         rejected.push(`${claim} — ${problem}`);
       }
       const wrong = new Set(verdict.wrong.map((item) => item.claim));
@@ -282,14 +282,14 @@ async function doResearch(
     }
     for (const problem of problems) log(`  - ${problem}`);
     if (round > RESEARCH_ROUNDS) {
-      throw new Error(`Дослідник не зібрав достатньо фактів. ${problems.join(' ')}`);
+      throw new Error(`The researcher did not collect enough facts. ${problems.join(' ')}`);
     }
-    log(`${label}: дослідник збирає факти`);
-    const refused = rejected.length > 0 ? `\n\nФактчекер відхилив, не повторюй:\n${bullets(rejected)}` : '';
+    log(`${label}: the researcher is collecting facts`);
+    const refused = rejected.length > 0 ? `\n\nRejected by the fact-checker, do not repeat:\n${bullets(rejected)}` : '';
     const answer = await team.ask('researcher', {
       name: 'research',
       input: research
-        ? `${task}\n\nЧастину вже зібрано. Поверни ті самі кроки та лише НОВІ факти з новими джерелами, щоб закрити прогалини:\n${bullets(problems)}${refused}\n\nЗібрано:\n${JSON.stringify(research)}`
+        ? `${task}\n\nPart of this has already been collected. Return the same steps and only NEW facts with new sources that close these gaps:\n${bullets(problems)}${refused}\n\nCollected:\n${JSON.stringify(research)}`
         : task,
       schema: researchSchema,
     });
@@ -298,7 +298,7 @@ async function doResearch(
     research = research ? merge(research, fresh) : fresh;
     await save(store, partialPath, research);
     problems = researchProblems(research);
-    log(`  фактів: ${research.facts.length}, джерел: ${research.sources.length}`);
+    log(`  facts: ${research.facts.length}, sources: ${research.sources.length}`);
   }
 }
 
@@ -313,15 +313,15 @@ async function checkResearch(
   const limit = team.settings.agents.factchecker.searches;
   const { value } = await team.ask('factchecker', {
     name: 'check_research',
-    input: `Етап 1: дослідження. Рубрика: ${TOPIC_LABELS[job.topic]}. Тема: ${job.subject.name}. Станом на ${job.date}.
-${again ? 'Перевір лише факти з позначкою НОВИЙ і чи закрито прогалини.' : `Звір факти з джерелами. Обов'язково мало бути охоплено: ${team.settings.coverage[job.topic]}.`}
-factNumber: номер хибного або непідтвердженого факту, його буде вилучено. 0: бракує чогось суттєвого, без чого урок писати не можна.
+    input: `Stage 1: research. Category: ${TOPIC_NAMES[job.topic]}. Subject: ${job.subject.name}. As of ${job.date}.
+${again ? 'Check only the facts marked NEW and whether the gaps are closed.' : `Compare the facts with their sources. The research had to cover: ${team.settings.coverage[job.topic]}.`}
+factNumber: the number of a false or unsupported fact, which will be removed. 0: something essential is missing, and the lesson cannot be written without it.
 
-Факти та джерела:
+Facts and sources:
 ${factsWithSources(research, (claim) => again && !checked.has(normalise(claim)))}
 
-Хибні думки: ${JSON.stringify(research.misconceptions ?? [])}
-Матеріали для читання: ${JSON.stringify(research.furtherReading ?? [])}`,
+Misconceptions: ${JSON.stringify(research.misconceptions ?? [])}
+Further reading: ${JSON.stringify(research.furtherReading ?? [])}`,
     schema: researchCheckSchema,
     searches: again ? Math.ceil(limit / 2) : limit,
   });
@@ -336,13 +336,13 @@ ${factsWithSources(research, (claim) => again && !checked.has(normalise(claim)))
 }
 
 const details = ({ asOf, caveat }: Research['facts'][number]) =>
-  `${asOf ? ` (станом на ${asOf})` : ''}${caveat ? ` (застереження: ${caveat})` : ''}`;
+  `${asOf ? ` (as of ${asOf})` : ''}${caveat ? ` (caveat: ${caveat})` : ''}`;
 
 const factsWithSources = (research: Research, isNew: (claim: string) => boolean = () => false) =>
   research.facts
     .map((fact, index) => {
       const urls = fact.sourceNumbers.map((n) => research.sources[n - 1]!.url).join(' ');
-      return `${index + 1}. ${isNew(fact.claim) ? 'НОВИЙ ' : ''}${fact.claim}${details(fact)} [${urls}]`;
+      return `${index + 1}. ${isNew(fact.claim) ? 'NEW ' : ''}${fact.claim}${details(fact)} [${urls}]`;
     })
     .join('\n');
 
@@ -369,7 +369,7 @@ async function keepVerified(
     const position = works[n - 1] ? kept.indexOf(sources[n - 1]!) : -1;
     return position >= 0 ? [position + 1] : [];
   };
-  if (dropped.length > 0) log(`  вилучено джерел: ${dropped.map((item) => item.url).join(', ')}`);
+  if (dropped.length > 0) log(`  sources removed: ${dropped.map((item) => item.url).join(', ')}`);
   return {
     ...research,
     sources: kept,
@@ -413,15 +413,15 @@ function researchProblems(research: Research): string[] {
     const count = research.facts.filter((fact) => fact.stepNumber === index + 1).length;
     return count >= MIN_FACTS
       ? []
-      : [`Крок ${index + 1} «${step.heading}»: підтверджених фактів ${count}, треба ${MIN_FACTS}.`];
+      : [`Step ${index + 1} “${step.heading}”: ${count} confirmed facts, ${MIN_FACTS} needed.`];
   });
-  if (research.sources.length < MIN_SOURCES) problems.push('Замало робочих джерел.');
-  if (!research.furtherReading?.length) problems.push('Немає матеріалу для самостійного читання.');
+  if (research.sources.length < MIN_SOURCES) problems.push('Too few working sources.');
+  if (!research.furtherReading?.length) problems.push('There is no further reading.');
   return problems;
 }
 
 const factList = (research: Research) =>
-  research.facts.map((fact, index) => `${index + 1}. [крок ${fact.stepNumber}] ${fact.claim}${details(fact)}`).join('\n');
+  research.facts.map((fact, index) => `${index + 1}. [step ${fact.stepNumber}] ${fact.claim}${details(fact)}`).join('\n');
 
 const tidyText = (markdown: string) =>
   markdown.replace(/\s*\((?:\[[^\]]+\]\(https?:[^\s)]+\)[\s,;]*)+\)/g, '').trim();
@@ -437,7 +437,7 @@ const problemsOf = (problems: Problem[], part: Problem['part']) =>
   bullets(problems.filter((item) => item.part === part).map(describe));
 
 const misconceptionsOf = ({ misconceptions }: Research) =>
-  misconceptions?.length ? `Поширені хибні думки:\n${bullets(misconceptions)}\n` : '';
+  misconceptions?.length ? `Common misconceptions:\n${bullets(misconceptions)}\n` : '';
 
 async function writeText(
   team: Team,
@@ -447,14 +447,14 @@ async function writeText(
 ): Promise<Text> {
   const { value } = await team.ask('writer', {
     name: 'text',
-    input: `Тема: ${job.subject.name}. Рубрика: ${TOPIC_LABELS[job.topic]}. Дата випуску: ${job.date}.
-${research.guidingQuestion ? `Головне запитання: ${research.guidingQuestion}\n` : ''}${misconceptionsOf(research)}План:
+    input: `Subject: ${job.subject.name}. Category: ${TOPIC_NAMES[job.topic]}. Publication date: ${job.date}.
+${research.guidingQuestion ? `Guiding question: ${research.guidingQuestion}\n` : ''}${misconceptionsOf(research)}Plan:
 ${research.steps.map((step, index) => `${index + 1}. ${step.heading}: ${step.about}`).join('\n')}
 
-Факти (єдине, на що можна спиратися; у factNumbers назви номери використаних):
+Facts (the only thing you may rely on; list the numbers you used in factNumbers):
 ${factList(research)}${
       correction
-        ? `\n\nТекст уже є. Виправ лише названі кроки, решту поверни дослівно.\nПроблеми:\n${problemsOf(correction.problems, 'text')}\n\nТекст:\n${JSON.stringify(correction.text)}`
+        ? `\n\nThe text already exists. Correct only the steps named here and return the rest word for word.\nProblems:\n${problemsOf(correction.problems, 'text')}\n\nText:\n${JSON.stringify(correction.text)}`
         : ''
     }`,
     schema: textSchema,
@@ -476,10 +476,10 @@ async function writeQuiz(
 ): Promise<Quiz> {
   const { value } = await team.ask('quizmaker', {
     name: 'quiz',
-    input: `Тема: ${job.subject.name}. Склади 5–7 запитань, щонайменше одне для кожного кроку. stepNumber рахуй з 1. Питай лише про те, що пояснено в тексті.
-${misconceptionsOf(research)}${text.steps.map((step, index) => `Крок ${index + 1}. ${step.heading}\n${step.markdown}`).join('\n\n')}${
+    input: `Subject: ${job.subject.name}. Write 5–7 questions in Ukrainian, at least one for every step. Count stepNumber from 1. Ask only about what the text explains.
+${misconceptionsOf(research)}${text.steps.map((step, index) => `Step ${index + 1}. ${step.heading}\n${step.markdown}`).join('\n\n')}${
       correction
-        ? `\n\nЗапитання вже є. Виправ лише названі, решту поверни дослівно в тому самому порядку.\nПроблеми:\n${problemsOf(correction.problems, 'quiz')}\n\nЗапитання:\n${JSON.stringify(correction.quiz)}`
+        ? `\n\nThe questions already exist. Correct only those named here and return the rest word for word in the same order.\nProblems:\n${problemsOf(correction.problems, 'quiz')}\n\nQuestions:\n${JSON.stringify(correction.quiz)}`
         : ''
     }`,
     schema: quizSchema,
@@ -498,29 +498,29 @@ function structureProblems(text: Text, quiz: Quiz, research: Research): Problem[
   text.steps.forEach((step, index) => {
     const n = index + 1;
     if (step.factNumbers.some((fact) => !research.facts[fact - 1])) {
-      add('text', n, 'Названо неіснуючий факт.', 'Указати номери з переліку фактів.');
+      add('text', n, 'It names a fact that does not exist.', 'Use numbers from the list of facts.');
     }
-    if (/<[a-z/]/i.test(step.markdown)) add('text', n, 'Є HTML.', 'Лишити звичайний Markdown.');
-    if (step.markdown.length < 1200) add('text', n, 'Крок закороткий.', 'Розкрити повніше за фактами.');
+    if (/<[a-z/]/i.test(step.markdown)) add('text', n, 'It contains HTML.', 'Use plain Markdown.');
+    if (step.markdown.length < 1200) add('text', n, 'The step is too short.', 'Explain more, using the facts.');
   });
   const prompts = new Set<string>();
   quiz.questions.forEach((question, index) => {
     const n = index + 1;
     if (!text.steps[question.stepNumber - 1]) {
-      add('quiz', n, 'Указано неіснуючий крок.', 'Указати крок, у якому є відповідь.');
+      add('quiz', n, 'It names a step that does not exist.', 'Name the step that contains the answer.');
     }
     const choices = [question.correct, ...question.wrong].map(normalise);
     if (new Set(choices).size !== choices.length) {
-      add('quiz', n, 'Є однакові варіанти.', 'Зробити всі варіанти різними.');
+      add('quiz', n, 'Some choices are the same.', 'Make all choices different.');
     }
     const prompt = normalise(question.prompt);
-    if (prompts.has(prompt)) add('quiz', n, 'Запитання повторюється.', 'Запитати про інше.');
+    if (prompts.has(prompt)) add('quiz', n, 'The question is repeated.', 'Ask about something else.');
     prompts.add(prompt);
   });
   const asked = new Set(quiz.questions.map((question) => question.stepNumber));
   const silent = text.steps.flatMap((_step, index) => (asked.has(index + 1) ? [] : [index + 1]));
   if (silent.length > 0) {
-    add('quiz', 0, `Немає запитань до кроків ${silent.join(', ')}.`, 'Охопити кожен крок.');
+    add('quiz', 0, `No questions for steps ${silent.join(', ')}.`, 'Cover every step.');
   }
   return problems;
 }
@@ -536,28 +536,28 @@ async function checkFacts(
   const followUp = earlier.length > 0 || passed;
   const { value } = await team.ask('factchecker', {
     name: 'check',
-    input: `Етап 2: готовий розділ. Рубрика: ${TOPIC_LABELS[job.topic]}. Тема: ${job.subject.name}. Станом на ${job.date}.
+    input: `Stage 2: the finished section. Category: ${TOPIC_NAMES[job.topic]}. Subject: ${job.subject.name}. As of ${job.date}.
 ${
   passed
-    ? 'Текст і запитання вже пройшли перевірку. Перевір лише фото.'
+    ? 'The text and the questions have already passed. Check only the photos.'
     : earlier.length > 0
-    ? `Матеріал уже перевірено й виправлено. Перевір лише, чи усунуто ці проблеми і чи виправлення не додали нових помилок. Решту не перевіряй знову${newPhotos ? ', крім фото' : ''}.\n${bullets(earlier.map(describe))}`
-    : `Перевір увесь матеріал і назви всі проблеми одразу. Обов'язково мало бути розкрито: ${team.settings.coverage[job.topic]}.`
+    ? `The material has been checked and corrected. Check only whether these problems are gone and whether the corrections added new mistakes. Do not check the rest again${newPhotos ? ', except the photos' : ''}.\n${bullets(earlier.map(describe))}`
+    : `Check all the material and name every problem at once. It had to cover: ${team.settings.coverage[job.topic]}.`
 }
-part: text, quiz або photo. number: номер кроку чи запитання з 1 (для фото номер кроку), або 0, якщо йдеться про матеріал загалом. Оцінюй лише те, що побачить читач: текст, запитання й підписи. Помилки в переліку фактів дослідника читач не бачить, тож не називай їх, якщо в тексті все правильно.
-Фото: ліцензію й автора вже перевірив код, і застосунок показує їх поруч. Запис «посилання» лише веде на сторінку оригіналу, нічого не відтворює й дозволу не потребує. serious: true став лише тоді, коли зображено не те або підпис хибний: таке фото буде вилучено без виправлення. Неповний підпис чи бажання додати ще одне фото познач false.
+part: text, quiz or photo. number: the step or question number from 1 (the step number for a photo), or 0 for the material as a whole. Judge only what the reader will see: the text, the questions and the captions. The reader never sees the list of facts, so do not report mistakes in it if the text is right.
+Photos: code has already checked the licence and the creator, and the app shows them next to the photo. A “link” entry only leads to the page of the original, reproduces nothing and needs no permission. Use serious: true only if the picture shows the wrong thing or the caption is false: such a photo is removed without a correction. Mark an incomplete caption or a wish for another photo false.
 
-Факти дослідника та їхні джерела:
+The researcher's facts and their sources:
 ${factsWithSources(research)}
 
-Текст:
+Text:
 ${JSON.stringify(text)}
 
-Запитання (correct — ключ):
+Questions (correct is the key):
 ${JSON.stringify(quiz)}
 
-Фото:
-${photos.map(({ stepNumber, media }) => `Крок ${stepNumber}, ${media.kind === 'link' ? 'посилання' : 'зображення'}: ${media.caption} | ${media.alt} | ${[media.creator, media.license, media.creditUrl ?? media.url].filter(Boolean).join(', ')}`).join('\n') || 'немає'}`,
+Photos:
+${photos.map(({ stepNumber, media }) => `Step ${stepNumber}, ${media.kind === 'link' ? 'link' : 'image'}: ${media.caption} | ${media.alt} | ${[media.creator, media.license, media.creditUrl ?? media.url].filter(Boolean).join(', ')}`).join('\n') || 'none'}`,
     schema: checkSchema,
     searches: followUp ? Math.ceil(limit / 2) : limit,
   });
