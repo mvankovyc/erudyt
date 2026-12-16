@@ -22,10 +22,14 @@ export async function openTrail(page: Page, title: string) {
 /** Reads every step of the current subpath in order and finishes the section. */
 export async function readTrail(page: Page, steps: number) {
   for (let n = 1; n <= steps; n += 1) {
-    await page.locator('[aria-current="step"] a').click();
+    const current = page.locator('[aria-current="step"] a');
+    const href = (await current.getAttribute('href'))!;
+    await current.click();
     await page
       .getByRole('button', { name: n === steps ? 'Завершити розділ' : 'Прочитано' })
       .click();
+    // The trail moves on only after the step is saved.
+    if (n < steps) await expect(current).not.toHaveAttribute('href', href);
   }
   await expect(page.getByText('✓ Розділ завершено')).toBeVisible();
 }

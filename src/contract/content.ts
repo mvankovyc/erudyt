@@ -4,6 +4,8 @@ import { questionSchema, topicSchema } from './schema';
 /** Files in the private content repository, shared by the generator and the app. */
 export const INDEX_PATH = 'index.json';
 export const SYNC_PATH = 'sync/app.json';
+/** Copies of issues that were added or edited on the phone. */
+export const LIBRARY_PATH = 'library';
 
 const safePath = z.string().regex(/^(issues|revision)\/[a-z0-9-]+\.json$/);
 

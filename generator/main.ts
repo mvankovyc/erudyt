@@ -3,8 +3,9 @@ import { dirname, join, resolve } from 'node:path';
 import { readSettings, type Store } from './agents';
 import { generateIssue, generateRevision } from './generate';
 import { emptyUsage, openAiModel } from './openai';
-import { commonsSearch } from './photos';
-import type { LinkCheck, StopAfter } from './section';
+import { commonsSearch, imageLoader } from './photos';
+import type { LinkCheck } from './links';
+import type { StopAfter } from './section';
 
 const fileStore = (root: string): Store => ({
   async read(path) {
@@ -65,6 +66,7 @@ const tools = {
   store,
   model: openAiModel({ apiKey, maxCalls: 80, maxDollars, usage }),
   photos: commonsSearch(),
+  loadImage: imageLoader(),
   checkLink,
   now: new Date(),
   log,

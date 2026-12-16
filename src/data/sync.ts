@@ -2,6 +2,7 @@ import {
   extrasFileSchema,
   INDEX_PATH,
   indexSchema,
+  LIBRARY_PATH,
   SYNC_PATH,
   type SyncFile,
 } from '../contract/content';
@@ -45,10 +46,13 @@ export async function removeConnection(db: ErudytDb): Promise<void> {
   await db.settings.bulkDelete(['contentRepo', 'githubToken', 'shareMistakes']);
 }
 
-async function call(connection: Connection, path: string, init: RequestInit = {}) {
+const call = (connection: Connection, path: string, init?: RequestInit) =>
+  request(connection, `/contents/${path}`, init);
+
+async function request(connection: Connection, path: string, init: RequestInit = {}) {
   let response: Response;
   try {
-    response = await fetch(`https://api.github.com/repos/${connection.repo}/contents/${path}`, {
+    response = await fetch(`https://api.github.com/repos/${connection.repo}${path}`, {
       cache: 'no-store',
       ...init,
       headers: {
@@ -155,16 +159,88 @@ export async function buildSyncFile(db: ErudytDb, shareMistakes: boolean): Promi
   };
 }
 
+const COPY = /^(.+)-r(\d+)-[0-9a-f]{12}\.json$/;
+
+function toBase64(text: string): string {
+  let binary = '';
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/** The content is part of the name, so a changed issue never replaces an earlier copy. */
+async function copyName(issue: Issue, text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${issue.id}-r${issue.revision}-${hash.slice(0, 12)}.json`;
+}
+
+/**
+ * Issues written by the generator are already in the repository. Those added or edited on this
+ * device are copied there, and come back if the device has lost them. Copies are never deleted.
+ */
+export async function syncLibrary(db: ErudytDb, connection: Connection): Promise<SyncResult> {
+  const result: SyncResult = { added: [], problems: [] };
+  const listing = await call(connection, LIBRARY_PATH, {
+    headers: { Accept: 'application/vnd.github+json' },
+  });
+  if (!listing.ok && listing.status !== 404) {
+    throw new Error(`GitHub відповів помилкою ${listing.status}`);
+  }
+  const files = listing.ok ? ((await listing.json()) as { name: string }[]) : [];
+  const stored = new Set(files.map((file) => file.name));
+
+  const newest = new Map<string, { name: string; revision: number }>();
+  for (const name of stored) {
+    const [, id, revision] = COPY.exec(name) ?? [];
+    if (!id || (newest.get(id)?.revision ?? 0) >= Number(revision)) continue;
+    newest.set(id, { name, revision: Number(revision) });
+  }
+  for (const [id, { name, revision }] of newest) {
+    const local = await db.issues.get(id);
+    if (local ? local.revision >= revision : await db.settings.get(`removed:${id}`)) continue;
+    try {
+      const parsed = parseIssueJson((await readFile(connection, `${LIBRARY_PATH}/${name}`)) ?? '');
+      if (!parsed.ok || parsed.issue.id !== id) throw new Error('копія має помилки');
+      await applyImport(db, parsed.issue);
+      result.added.push(parsed.issue.title);
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : 'невідома помилка';
+      result.problems.push(`Копія «${id}»: ${reason}`);
+    }
+  }
+
+  const own = (await db.issues.toArray()).filter(
+    (issue) => issue.origin === 'imported' || issue.revision > 1,
+  );
+  let isPrivate: boolean | undefined;
+  for (const issue of own) {
+    const text = `${JSON.stringify(issue, null, 2)}\n`;
+    const name = await copyName(issue, text);
+    if (stored.has(name)) continue;
+    isPrivate ??= await isPrivateRepo(connection);
+    if (!isPrivate) throw new Error('Копії випусків не збережено: сховище має бути приватним.');
+    const response = await call(connection, `${LIBRARY_PATH}/${name}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: `Зберегти випуск ${issue.number}`, content: toBase64(text) }),
+    });
+    if (!response.ok) throw new Error(`Не вдалося зберегти копію випуску ${issue.number}`);
+  }
+  return result;
+}
+
+async function isPrivateRepo(connection: Connection): Promise<boolean> {
+  const response = await request(connection, '');
+  return response.ok && ((await response.json()) as { private?: boolean }).private === true;
+}
+
 /** Sends topics, so the generator avoids them, and mistakes if allowed. */
 export async function uploadSync(db: ErudytDb, connection: Connection): Promise<void> {
   const text = JSON.stringify(await buildSyncFile(db, connection.shareMistakes), null, 2);
   const current = await call(connection, SYNC_PATH, {
     headers: { Accept: 'application/vnd.github+json' },
   });
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  const content = btoa(binary);
+  const content = toBase64(text);
   let sha: string | undefined;
   if (current.ok) {
     const file = (await current.json()) as { sha: string; content: string };
@@ -179,6 +255,10 @@ export async function uploadSync(db: ErudytDb, connection: Connection): Promise<
   if (!response.ok) throw new Error('Не вдалося передати теми. Ключу потрібен дозвіл на запис.');
 }
 
+/** Lets removed trial issues come back with the next synchronisation. */
+export const restoreRemoved = (db: ErudytDb): Promise<number> =>
+  db.settings.where('key').startsWith('removed:').delete();
+
 let running: Promise<SyncResult | undefined> | undefined;
 
 /** Runs one synchronisation at a time. Does nothing if the app is not connected. */
@@ -187,6 +267,13 @@ export function syncNow(db: ErudytDb): Promise<SyncResult | undefined> {
     const connection = await readConnection(db);
     if (!connection) return undefined;
     const result = await downloadContent(db, connection);
+    try {
+      const library = await syncLibrary(db, connection);
+      result.added.push(...library.added);
+      result.problems.push(...library.problems);
+    } catch (cause) {
+      result.problems.push(cause instanceof Error ? cause.message : 'Не вдалося зберегти копії');
+    }
     try {
       await uploadSync(db, connection);
     } catch (cause) {

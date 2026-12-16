@@ -61,5 +61,9 @@ jobs:
           git add -A
           git diff --cached --quiet && exit 0
           git commit -m "Weekly issue"
-          git pull --rebase
-          git push
+          # The phone may save something at the same moment, so a refused push is tried again.
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase && git push && exit 0
+            sleep $((attempt * 5))
+          done
+          exit 1

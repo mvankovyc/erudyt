@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { readConnection, removeConnection, saveConnection, syncNow } from '../data/sync';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { readConnection, removeConnection, restoreRemoved, saveConnection, syncNow } from '../data/sync';
 import { db } from './store';
 
 export function SyncSettings() {
@@ -10,6 +11,8 @@ export function SyncSettings() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  const removed = useLiveQuery(() => db.settings.where('key').startsWith('removed:').count(), []);
 
   useEffect(() => {
     void readConnection(db).then((saved) => {
@@ -83,6 +86,10 @@ export function SyncSettings() {
           />
         </label>
         <p className="muted">
+          Випуски, які ви додали або змінили самі, копіюються до цього сховища й повертаються, якщо
+          застосунок втратить дані. Ваші власні фото залишаються тільки в резервній копії.
+        </p>
+        <p className="muted">
           Ключ зберігається лише на цьому пристрої й не потрапляє до резервної копії.
         </p>
         <label className="choice">
@@ -110,6 +117,20 @@ export function SyncSettings() {
           }
         >
           Від’єднати та видалити ключ
+        </button>
+      )}
+      {connected && Boolean(removed) && (
+        <button
+          className="link"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              await restoreRemoved(db);
+              return check();
+            })
+          }
+        >
+          Повернути видалені пробні випуски
         </button>
       )}
       <div role="status">{message}</div>

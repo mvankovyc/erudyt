@@ -20,17 +20,16 @@ import {
   type Section,
 } from '../src/contract/schema';
 import { createTeam, isFinal, type Store } from './agents';
+import type { LinkCheck } from './links';
+import { catalogue, magazine, pickReview } from './magazine';
 import type { Model } from './openai';
-import { addPhotos } from './photoEditor';
-import type { PhotoSearch } from './photos';
+import type { ImageLoader, PhotoSearch } from './photos';
 import { issueSaturday } from './schedule';
 import {
   normalise,
-  photoQueries,
   save,
   saved,
   writeSection,
-  type LinkCheck,
   type StopAfter,
 } from './section';
 import { choosePlan, namesOf, readLists, upcoming } from './topics';
@@ -39,6 +38,7 @@ export interface Tools {
   store: Store;
   model: Model;
   photos: PhotoSearch;
+  loadImage: ImageLoader;
   checkLink: LinkCheck;
   now: Date;
   log: (message: string) => void;
@@ -133,7 +133,7 @@ export async function generateIssue(
       continue;
     }
     const dir = `work/${id}/${topic}`;
-    const path = `${dir}/5-section.json`;
+    const path = `${dir}/6-section.json`;
     const job = { dir, id: `${id}-${topic}`, topic, subject, date };
     try {
       let section = await saved(store, path, sectionSchema);
@@ -141,17 +141,8 @@ export async function generateIssue(
         const result = await writeSection({ ...tools, team, stopAfter }, job);
         problems.push(...result.problems.map((problem) => `${TOPIC_LABELS[topic]}: ${problem}`));
         if (!result.section) continue;
-        if (result.problems.length > 0) {
-          sections.push(result.section);
-          continue;
-        }
         section = result.section;
-        // Saved before the photos, which are an extra.
-        await save(store, path, section);
-      }
-      if (section.media.length === 0) {
-        section = await addPhotos({ ...tools, team }, section, await photoQueries(store, job));
-        await save(store, path, section);
+        if (result.problems.length === 0) await save(store, path, section);
       }
       sections.push(section);
     } catch (cause) {
@@ -186,17 +177,29 @@ export async function generateIssue(
     return { kind: 'draft', id, problems };
   }
 
-  await publish(store, index, checked.data, trial);
+  await publish(store, index, checked.data, now);
   await store.remove(`drafts/${id}.json`);
   await store.write(UPCOMING_PATH, upcoming(lists, [...past, ...names], trial ? next : next + 1));
   return { kind: 'published', id };
 }
 
-async function publish(store: Store, index: ContentIndex, issue: Issue, trial: boolean) {
+/** Nothing published is ever lost: a different file in the way is moved aside, not replaced. */
+async function publish(store: Store, index: ContentIndex, issue: Issue, now: Date) {
   const path = `issues/${issue.id}.json`;
+  const before = await store.read(path);
+  if (before !== undefined && before !== `${JSON.stringify(issue, null, 2)}\n`) {
+    const stamp = now.toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    await store.write(`archive/${issue.id}-${stamp}.json`, before);
+  }
   await save(store, path, issue);
+  const earlier: Issue[] = [];
+  for (const item of index.issues.filter((entry) => !entry.trial)) {
+    const found = issueSchema.safeParse(JSON.parse((await store.read(item.path)) ?? 'null'));
+    if (found.success) earlier.push(found.data);
+  }
+  await store.write(`magazines/${issue.id}.md`, magazine(issue, pickReview(earlier)));
   // The index is written last, so the app never sees an issue that is not there.
-  await save(store, INDEX_PATH, {
+  const next = {
     ...index,
     issues: [
       ...index.issues,
@@ -205,12 +208,14 @@ async function publish(store: Store, index: ContentIndex, issue: Issue, trial: b
         number: issue.number,
         revision: issue.revision,
         path,
-        trial,
+        trial: issue.origin === 'trial',
         ...(issue.unlocksAt ? { unlocksAt: issue.unlocksAt } : {}),
         topics: issue.sections.map((section) => section.title),
       },
     ],
-  } satisfies ContentIndex);
+  } satisfies ContentIndex;
+  await store.write('magazines/README.md', catalogue(next));
+  await save(store, INDEX_PATH, next);
 }
 
 /** Writes new questions about material the learner has read but got wrong. */

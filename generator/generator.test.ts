@@ -4,7 +4,7 @@ import { issueSchema, isUnlocked } from '../src/contract/schema';
 import { AGENTS, readControl, readSettings, type Store } from './agents';
 import { EARLIER_TOPICS, generateIssue, generateRevision, type Tools } from './generate';
 import { emptyUsage, openAiModel, type Model, type ModelRequest, type Usage } from './openai';
-import { commonsSearch } from './photos';
+import { commonsSearch, imageLoader } from './photos';
 import { issueSaturday, scienceFields } from './schedule';
 import { choosePlan, parseList, readLists, upcoming } from './topics';
 
@@ -37,16 +37,19 @@ function memory(files: Record<string, unknown> = {}) {
 const FIVE = [1, 2, 3, 4, 5];
 /** Five facts for every step. Fact n of step s rests on source 1, or on 2 in the first step. */
 const research = {
+  guidingQuestion: 'Чому?',
+  misconceptions: ['Міф'],
+  furtherReading: [{ sourceNumber: 1, passage: 'Розділ 1', task: 'Знайдіть рік.', minutes: 5 }],
   sources: [1, 2, 3].map((n) => ({ title: `Джерело ${n}`, url: `https://example.org/${n}`, publisher: 'Архів' })),
   steps: FIVE.map((n) => ({ heading: `Крок ${n}`, about: 'Про що', photoQueries: n === 1 ? ['museum'] : [] })),
   facts: FIVE.flatMap((step) =>
-    FIVE.map((n) => ({ stepNumber: step, claim: `Факт ${step}.${n}`, sourceNumbers: step === 1 ? [2, 3] : [1] })),
+    FIVE.map((n) => ({ stepNumber: step, claim: `Факт ${step}.${n}`, asOf: '', caveat: '', sourceNumbers: step === 1 ? [2, 3] : [1] })),
   ),
 };
 const text = {
   steps: FIVE.map((n) => ({
     heading: `Крок ${n}`,
-    markdown: 'Тестовий текст. '.repeat(50),
+    markdown: 'Тестовий текст. '.repeat(100),
     factNumbers: [(n - 1) * 5 + 1],
   })),
 };
@@ -71,6 +74,8 @@ function fakeModel(answers: Record<string, Answer> = {}) {
     text: () => text,
     quiz: () => quiz,
     check: () => ({ problems: [] }),
+    check_research: () => ({ problems: [] }),
+    photo_search: () => ({ finds: [] }),
     photos: () => ({ photos: [{ stepNumber: 1, candidate: 1, caption: 'Підпис', alt: 'Опис' }] }),
   };
   const model: Model = {
@@ -91,6 +96,7 @@ const tools = (store: Store, model: Model, extra: Partial<Tools> = {}): Tools =>
   photos: async () => [
     { url: 'https://example.org/a.jpg', creditUrl: 'https://example.org/a', creator: 'Автор', license: 'CC0', description: '' },
   ],
+  loadImage: async () => 'data:image/jpeg;base64,AA==',
   checkLink: async () => 200,
   now: new Date('2026-12-19T05:17:00Z'),
   log: () => undefined,
@@ -144,7 +150,7 @@ describe('the files that the owner controls', () => {
     const { agents, maxDollars } = await readSettings(empty);
     expect(maxDollars).toBeGreaterThan(0);
     expect(agents.quizmaker.model).not.toBe(agents.writer.model);
-    for (const name of AGENTS) expect(await readControl(empty, `agents/${name}.md`)).toContain('Ти ');
+    for (const name of AGENTS) expect((await readControl(empty, `agents/${name}.md`)).length).toBeGreaterThan(500);
     const lists = await readLists(empty);
     for (const list of Object.values(lists)) {
       expect(list.length).toBeLessThanOrEqual(100);
@@ -189,9 +195,9 @@ describe('a normal Saturday', () => {
     expect(issue.sections[0]!.media[0]).toMatchObject({ license: 'CC0', creator: 'Автор' });
     expect(indexSchema.parse(json('index.json')).issues).toHaveLength(1);
     expect(data.get('upcoming.md')).toContain('Випуск 5:** Індія');
-    // Four sections, each by researcher, writer, quiz maker, fact-checker and photo editor.
-    expect(fake.calls.map((call) => call.agent).slice(0, 6)).toEqual(['researcher', 'writer', 'quizmaker', 'factchecker', 'photoeditor', 'researcher']);
-    expect(fake.calls).toHaveLength(20);
+    // The order from the owner's agents/README.md, for each of the four sections.
+    expect(fake.calls.map((call) => call.agent).slice(0, 8)).toEqual(['researcher', 'factchecker', 'writer', 'photoeditor', 'photoeditor', 'quizmaker', 'factchecker', 'researcher']);
+    expect(fake.calls).toHaveLength(28);
   });
 
   it('gives every step the sources of the facts it used', async () => {
@@ -202,6 +208,7 @@ describe('a normal Saturday', () => {
       section!.steps[index]!.sourceIds.map((id) => section!.sources.find((item) => item.id === id)!.url);
     expect(urls(0)).toEqual(['https://example.org/2', 'https://example.org/3']);
     expect(urls(1)).toEqual(['https://example.org/1']);
+    expect(section!.steps[4]!.markdown).toMatch(/Джерела та додаткові матеріали\n\n- \[Джерело 1\]\(<https:\/\/example.org\/1>\): Розділ 1\. Знайдіть рік\. \(5 хв\)$/);
   });
 
   it('does not create a second issue when run again', async () => {
@@ -257,7 +264,8 @@ describe('stopping to look', () => {
     const { store, data } = memory();
     const first = fakeModel();
     expect((await generateIssue(tools(store, first.model), { trial: false, stopAfter: 'research' })).kind).toBe('paused');
-    expect(first.calls.map((call) => call.name)).toEqual(Array(4).fill('research'));
+    expect(first.named('text')).toEqual([]);
+    expect(first.named('research')).toHaveLength(4);
     const path = 'work/issue-4/country/1-research.json';
     data.set(path, data.get(path)!.replace('Факт 1.1', 'Факт від редактора'));
     const second = fakeModel();
@@ -267,7 +275,95 @@ describe('stopping to look', () => {
   });
 });
 
+describe('the fact-checker at the first checkpoint', () => {
+  const country = (request: ModelRequest<unknown>) => request.input.includes('Тема: США');
+
+  it('removes a false fact, has the gap filled and checks only what is new', async () => {
+    const { store, json } = memory();
+    const added = { ...research, facts: [{ ...research.facts[0]!, claim: 'Новий факт' }] };
+    const fake = fakeModel({
+      check_research: (_request, call) => ({
+        problems: call === 1 ? [{ factNumber: 1, problem: 'Хибно.', serious: true }, { factNumber: 2, problem: 'Дрібниця.', serious: false }] : [],
+      }),
+      research: (_request, call) => (call === 2 ? added : research),
+    });
+    expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
+    expect(fake.named('research')[1]!.input).toContain('Факт 1.1 — Хибно.');
+    expect(fake.named('check_research')[1]!.input).toContain('НОВИЙ Новий факт');
+    expect(fake.named('check_research')[1]!.input).not.toContain('НОВИЙ Факт');
+    const saved = json('work/issue-4/country/1-research.json') as typeof research & { approved: boolean };
+    expect(saved.approved).toBe(true);
+    const claims = saved.facts.map((fact) => fact.claim);
+    expect(claims).not.toContain('Факт 1.1');
+    expect(claims).toEqual(expect.arrayContaining(['Факт 1.2', 'Новий факт']));
+  });
+
+  it('never lets the writer start while something essential is missing', async () => {
+    const fake = fakeModel({
+      check_research: (request) => ({ problems: country(request) ? [{ factNumber: 0, problem: 'Немає столиці.', serious: true }] : [] }),
+    });
+    const outcome = await generateIssue(tools(memory().store, fake.model), real);
+    expect(outcome).toMatchObject({ kind: 'draft', problems: [expect.stringContaining('Немає столиці.')] });
+    expect(fake.named('text').filter(country)).toEqual([]);
+  });
+
+  it('also checks research saved before this checkpoint existed', async () => {
+    const { guidingQuestion: _a, misconceptions: _b, furtherReading: _c, ...old } = research;
+    const { store } = memory({ 'work/issue-4/country/1-research.json': old });
+    const fake = fakeModel();
+    expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
+    expect(fake.calls[0]!.input).toContain('Немає матеріалу для самостійного читання');
+    expect(fake.calls[1]).toMatchObject({ name: 'check_research' });
+  });
+});
+
+describe('finished issues', () => {
+  it('are also saved as a readable page, with answers at the end and a review', async () => {
+    const { store, data } = memory();
+    await generateIssue(tools(store, fakeModel().model), real);
+    await generateIssue(tools(store, fakeModel().model, { now: new Date('2026-12-26T05:17:00Z') }), real);
+    const page = data.get('magazines/issue-5.md')!;
+    expect(page).toContain('## Країна: Індія');
+    expect(page).toContain('![Опис](https://example.org/a.jpg)');
+    const [lesson, answers] = page.split('## Відповіді та пояснення');
+    expect(lesson).toContain('## Повторення');
+    expect(lesson).not.toContain('Бо так.');
+    // Twenty questions of this issue and one from the issue before.
+    expect(answers!.match(/Бо так\./g)).toHaveLength(21);
+    expect(answers).not.toMatch(/\*\*[А-Ґ]\. (Ні|Можливо)/);
+    expect(data.get('magazines/README.md')).toMatch(/issue-5\.md[^]*issue-4\.md/);
+  });
+
+  it('are never overwritten, even if the index was lost', async () => {
+    const { store, data } = memory();
+    await generateIssue(tools(store, fakeModel().model), real);
+    const first = data.get('issues/issue-4.json')!;
+    data.delete('index.json');
+    data.delete('work/issue-4/0-topics.json');
+    for (const path of [...data.keys()]) if (path.startsWith('work/')) data.delete(path);
+    data.set('topics/country.md', '- Перу');
+    await generateIssue(tools(store, fakeModel().model), real);
+    expect(data.get('issues/issue-4.json')).toContain('Перу');
+    const aside = [...data.keys()].filter((path) => path.startsWith('archive/issue-4-'));
+    expect(aside.map((path) => data.get(path))).toEqual([first]);
+  });
+});
+
 describe('when something is wrong', () => {
+  it('asks again if a step has no question, and drops a photo with a false caption', async () => {
+    const { store, json } = memory();
+    const gap = { questions: quiz.questions.map((item) => (item.stepNumber === 5 ? { ...item, stepNumber: 4 } : item)) };
+    const fake = fakeModel({
+      quiz: (_request, call) => (call === 1 ? gap : quiz),
+      check: (_request, call) => ({ problems: call === 1 ? [{ ...problem, part: 'photo', number: 1 }] : [] }),
+    });
+    expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
+    expect(fake.named('quiz')[1]!.input).toContain('Немає запитань до кроків 5.');
+    const issue = issueSchema.parse(json('issues/issue-4.json'));
+    expect(issue.sections.map((section) => section.media.length)).toEqual([0, 1, 1, 1]);
+    expect(fake.named('check')).toHaveLength(4);
+  });
+
   it('corrects only the flagged step and follows up only that problem', async () => {
     const { store, json } = memory();
     const changed = { steps: text.steps.map((step, i) => ({ ...step, heading: `Змінено ${i + 1}` })) };
@@ -288,13 +384,13 @@ describe('when something is wrong', () => {
     const strict = fakeModel({ check: (request) => ({ problems: request.input.includes('Тема: США') ? [problem] : [] }) });
     const outcome = await generateIssue(tools(store, strict.model), real);
     expect(outcome).toMatchObject({ kind: 'draft', problems: [expect.stringContaining('Хибний рік.')] });
-    // One text and three corrections.
-    expect(strict.named('text').filter((call) => call.input.includes('Тема: США'))).toHaveLength(4);
+    // One text and two corrections.
+    expect(strict.named('text').filter((call) => call.input.includes('Тема: США'))).toHaveLength(3);
     expect(data.has('index.json')).toBe(false);
 
     const retry = fakeModel();
     expect((await generateIssue(tools(store, retry.model), real)).kind).toBe('published');
-    expect(retry.calls.map((call) => call.name)).toEqual(['text', 'check', 'photos']);
+    expect(retry.calls.map((call) => call.name)).toEqual(['text', 'check']);
     expect(data.has('drafts/issue-4.json')).toBe(false);
   });
 
@@ -304,7 +400,7 @@ describe('when something is wrong', () => {
     const extra = {
       ...research,
       sources: [{ title: 'Нове', url: 'https://example.org/new?utm_source=openai', publisher: 'Музей' }, ...research.sources.slice(0, 1)],
-      facts: FIVE.map((n) => ({ stepNumber: 1, claim: `Новий факт ${n}`, sourceNumbers: [1] })),
+      facts: FIVE.map((n) => ({ stepNumber: 1, claim: `Новий факт ${n}`, asOf: '', caveat: '', sourceNumbers: [1] })),
     };
     const more = { ...research, sources: [...research.sources, { title: '4', url: 'https://example.org/4', publisher: '' }] };
     const fake = fakeModel({ research: (_request, call) => (call === 2 ? extra : more) });
@@ -376,7 +472,7 @@ describe('when something is wrong', () => {
       },
     });
     expect((await generateIssue(tools(memory().store, fake.model), real)).kind).toBe('draft');
-    expect(fake.calls.map((call) => call.name)).toEqual(['research', 'text']);
+    expect(fake.calls.map((call) => call.name)).toEqual(['research', 'check_research', 'text']);
   });
 
   it('sends repeated answers back to the quiz maker before paying for a fact check', async () => {
@@ -384,7 +480,7 @@ describe('when something is wrong', () => {
     bad.questions[0]!.wrong = ['так', 'Ні'];
     const fake = fakeModel({ quiz: (_request, call) => (call === 1 ? bad : quiz) });
     expect((await generateIssue(tools(memory().store, fake.model), real)).kind).toBe('published');
-    expect(fake.calls.slice(0, 5).map((call) => call.name)).toEqual(['research', 'text', 'quiz', 'quiz', 'check']);
+    expect(fake.calls.slice(0, 8).map((call) => call.name)).toEqual(['research', 'check_research', 'text', 'photo_search', 'photos', 'quiz', 'quiz', 'check']);
     expect(fake.named('quiz')[1]!.input).toContain('Є однакові варіанти');
   });
 
@@ -406,8 +502,72 @@ describe('when something is wrong', () => {
     const fake = fakeModel();
     await generateIssue(tools(memory().store, fake.model, { photos }), real);
     expect(searched.slice(0, 2)).toEqual(['museum', 'United States']);
-    // Nothing was found, so the photo editor is not paid for.
-    expect(fake.calls.filter((call) => call.agent === 'photoeditor')).toEqual([]);
+    // Nothing was found, so there are no pictures to look at.
+    expect(fake.named('photos')).toEqual([]);
+  });
+
+  it('looks up web finds on Wikimedia and links to other originals only if they are real', async () => {
+    const { store, json, data } = memory();
+    const searched: string[] = [];
+    const find = (stepNumber: number, pageUrl: string) => ({ stepNumber, pageUrl, title: 'Запис', instruction: 'Погляньте на край.' });
+    const fake = fakeModel({
+      photo_search: () => ({
+        finds: [
+          find(1, 'https://commons.wikimedia.org/wiki/File:Mona_Lisa.jpg'),
+          find(2, 'https://museum.example.org/item?utm_source=openai'),
+          find(3, 'https://invented.example.org/item'),
+          find(4, 'http://unsafe.example.org/item'),
+        ],
+      }),
+    });
+    const model: Model = {
+      ask: async (request) => ({ ...(await fake.model.ask(request)), consulted: ['https://museum.example.org/item'] }),
+    };
+    const photos = async (query: string) => {
+      searched.push(query);
+      return query.startsWith('File:')
+        ? [{ url: 'https://example.org/a.jpg', creditUrl: 'https://example.org/a', creator: 'Автор', license: 'CC0', description: '' }]
+        : [];
+    };
+    expect((await generateIssue(tools(store, model, { photos }), real)).kind).toBe('published');
+    expect(searched[0]).toBe('File:Mona Lisa.jpg');
+    const [section] = issueSchema.parse(json('issues/issue-4.json')).sections;
+    expect(section!.media).toMatchObject([
+      { kind: 'image', license: 'CC0' },
+      { kind: 'link', url: 'https://museum.example.org/item', caption: 'Запис. Погляньте на край.' },
+    ]);
+    expect(section!.steps.map((step) => step.mediaIds.length)).toEqual([1, 1, 0, 0, 0]);
+    expect(data.get('magazines/issue-4.md')).toContain('([оригінал](<https://museum.example.org/item>))');
+  });
+
+  it('falls back on its own search when the web search is stopped', async () => {
+    const { store, json } = memory();
+    const fake = fakeModel({
+      photo_search: () => {
+        throw new Error('Пошук зупинено: понад 5 хв');
+      },
+    });
+    expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
+    expect(issueSchema.parse(json('issues/issue-4.json')).sections[0]!.media).toHaveLength(1);
+  });
+
+  it('goes on without photos when OpenAI rejects the pictures', async () => {
+    const fake = fakeModel({
+      photos: () => {
+        throw new Error('OpenAI відповів 400: Error while downloading file');
+      },
+    });
+    expect((await generateIssue(tools(memory().store, fake.model), real)).kind).toBe('published');
+  });
+
+  it('shows the photo editor only pictures that were really loaded', async () => {
+    const fake = fakeModel();
+    const loadImage = async () => undefined;
+    expect((await generateIssue(tools(memory().store, fake.model, { loadImage }), real)).kind).toBe('published');
+    expect(fake.named('photos')).toEqual([]);
+    const second = fakeModel();
+    await generateIssue(tools(memory().store, second.model), real);
+    expect(second.named('photos')[0]!.images).toEqual(['data:image/jpeg;base64,AA==']);
   });
 
   it('publishes without photos if none are found', async () => {
@@ -533,4 +693,26 @@ it('uses only photos with a clear reusable licence', async () => {
   const body = { query: { pages: { 1: page('CC BY-SA 4.0'), 2: page('Fair use'), 3: page('CC BY-NC 4.0') } } };
   const search = commonsSearch(async () => Response.json(body), async () => undefined);
   expect(await search('test')).toMatchObject([{ license: 'CC BY-SA 4.0', creator: 'Автор', url: 'https://example.org/wikipedia/commons/t.jpg' }]);
+});
+
+it('looks up one Wikimedia record by its name', async () => {
+  const asked: URL[] = [];
+  const search = commonsSearch(async (url) => {
+    asked.push(new URL(String(url)));
+    return Response.json({ query: { pages: {} } });
+  }, async () => undefined);
+  expect(await search('File:Mona Lisa.jpg')).toEqual([]);
+  expect(asked[0]!.searchParams.get('titles')).toBe('File:Mona Lisa.jpg');
+  expect(asked[0]!.searchParams.has('generator')).toBe(false);
+});
+
+it('loads a picture again after a refusal and skips what is not a picture', async () => {
+  const answers = [
+    new Response('', { status: 429 }),
+    new Response(new Uint8Array([1, 2]), { headers: { 'content-type': 'image/png' } }),
+    new Response('<html>', { headers: { 'content-type': 'text/html' } }),
+  ];
+  const load = imageLoader(async () => answers.shift()!, async () => undefined);
+  expect(await load('https://example.org/a.png')).toBe('data:image/png;base64,AQI=');
+  expect(await load('https://example.org/b')).toBeUndefined();
 });

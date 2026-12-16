@@ -8,6 +8,9 @@ export interface PhotoCandidate {
   description: string;
 }
 
+/** The picture itself as a data address, or undefined if it cannot be loaded. */
+export type ImageLoader = (url: string) => Promise<string | undefined>;
+
 export type PhotoSearch = (query: string) => Promise<PhotoCandidate[]>;
 
 const commonsSchema = z.object({
@@ -48,7 +51,10 @@ const plain = (value: unknown) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** Searches Wikimedia Commons slowly. No result is better than a wrong photo. */
+/**
+ * Searches Wikimedia Commons slowly, or looks up one record if the query is «File:…».
+ * No result is better than a wrong photo.
+ */
 export function commonsSearch(
   request: typeof fetch = fetch,
   wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
@@ -57,11 +63,15 @@ export function commonsSearch(
     const params = {
       action: 'query',
       format: 'json',
-      generator: 'search',
-      // Without this, scanned books crowd out the pictures.
-      gsrsearch: `${query} filetype:bitmap|drawing`,
-      gsrnamespace: '6',
-      gsrlimit: '12',
+      ...(query.startsWith('File:')
+        ? { titles: query }
+        : {
+            generator: 'search',
+            // Without this, scanned books crowd out the pictures.
+            gsrsearch: `${query} filetype:bitmap|drawing`,
+            gsrnamespace: '6',
+            gsrlimit: '12',
+          }),
       prop: 'imageinfo',
       iiprop: 'url|extmetadata|mime|size',
       iiurlwidth: '960',
@@ -102,5 +112,32 @@ export function commonsSearch(
       }
     }
     return [];
+  };
+}
+
+const VIEWABLE = /^image\/(jpeg|png|webp)$/;
+
+/** Loads pictures one by one. OpenAI's own downloads are often refused by Wikimedia. */
+export function imageLoader(
+  request: typeof fetch = fetch,
+  wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
+): ImageLoader {
+  return async (url) => {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await wait(attempt === 1 ? 1000 : attempt * 5000);
+      try {
+        const response = await request(url, {
+          headers: { 'User-Agent': 'weekly-learning-generator/1.0' },
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!response.ok) continue;
+        const type = response.headers.get('content-type')?.split(';')[0] ?? '';
+        if (!VIEWABLE.test(type)) return undefined;
+        return `data:${type};base64,${Buffer.from(await response.arrayBuffer()).toString('base64')}`;
+      } catch {
+        // Tried again; a missing picture is only left out.
+      }
+    }
+    return undefined;
   };
 }

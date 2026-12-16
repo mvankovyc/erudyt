@@ -47,7 +47,10 @@ Ask before adding a dependency or replacing anything listed here.
 - **Opening is not learning.** Only «Завершити розділ» completes a section, and a new issue never displaces the saved place.
 - **Imports are safe.** Identical imports do nothing, a different issue is never silently overwritten, and related writes share one transaction.
 - **Issues unlock on Saturday at 08:00 Europe/Prague**, without manual approval.
-- **Agents never approve their own work.** Choosing topics, checking links, searching for photos and deciding what passes are plain code, without a model. Each agent's model is set in `settings.json`, with a cheaper one for quizzes. The writer uses only the researcher's facts, and the quiz maker only the text.
+- **Agents never approve their own work.** Choosing topics, checking links and photo licences, and deciding what passes are plain code, without a model. The photo editor searches the web, but only photos with a licence confirmed on Wikimedia are shown; other finds become checked links. Each agent's model is set in `settings.json`, with a cheaper one for quizzes. The writer uses only the researcher's facts, and the quiz maker only the text.
+- **The owner's agent files are used word for word.** `CONNECTION` in `generator/agents.ts` says how each role is connected; never edit the owner's files to fit the code.
+- **Two checkpoints:** the fact-checker accepts the research before the writer starts, then the finished section.
+- **No issue is ever lost.** The generator never deletes or overwrites a published issue. Issues added or edited on the phone are copied to `library/`, and only into a private repository.
 - **Topics come from ranked lists,** most popular first, never from a model. The owner's files in `erudyt-content` override the defaults in `content-template/`.
 - **A topic list that runs out shortens the issue.** Only generated and trial issues may have fewer than four sections.
 - **A search longer than 5 minutes is stopped** and not repeated (`searchMinutes`).

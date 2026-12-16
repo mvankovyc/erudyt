@@ -9,7 +9,7 @@
 2. It starts at 06:17 Prague time, leaving a buffer before 08:00 because [GitHub can delay or occasionally drop scheduled runs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows). You can also start it by hand.
 3. It reads past topics, starting with your issues 1–3 and any you imported by hand (the app syncs their numbers and titles), and picks four new ones. Science rotates between quantum physics, psychology and neuroscience.
 4. OpenAI with web search writes each section separately, so one failure doesn't lose the whole issue.
-5. Photos come from the Wikimedia Commons and museum APIs, never from image URLs written by the model. Creator and licence are saved with each one.
+5. The photo editor may search the web, but embedded photos come only from Wikimedia Commons with a confirmed licence, never from image URLs written by the model. Other finds become checked links. Creator and licence are saved with each one.
 6. Checks cover the schema, working links, one correct answer per question, and a second model pass comparing claims and answers with the sources.
 7. A passing issue is saved. A failing one is retried, then saved as a draft showing what needs fixing.
 8. When opened online, the app downloads the new issue for offline use. «Продовжити» keeps your place.

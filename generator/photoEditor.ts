@@ -1,13 +1,29 @@
 import { z } from 'zod';
-import type { Media, Section } from '../src/contract/schema';
+import { mediaSchema } from '../src/contract/schema';
 import { isFinal, type Team } from './agents';
-import type { PhotoCandidate, PhotoSearch } from './photos';
+import { bareUrl, linkWorks, withoutTracking, type LinkCheck } from './links';
+import type { ImageLoader, PhotoCandidate, PhotoSearch } from './photos';
 
 export interface PhotoTools {
   team: Team;
   photos: PhotoSearch;
+  loadImage: ImageLoader;
+  checkLink: LinkCheck;
   log: (message: string) => void;
 }
+
+const findsSchema = z.object({
+  finds: z.array(
+    z.object({
+      stepNumber: z.number().int(),
+      /** The page of the original record, never a bare image file. */
+      pageUrl: z.string(),
+      title: z.string(),
+      instruction: z.string(),
+    }),
+  ),
+});
+type Find = z.infer<typeof findsSchema>['finds'][number];
 
 const photoSchema = z.object({
   photos: z.array(
@@ -20,33 +36,96 @@ const photoSchema = z.object({
   ),
 });
 
+export const placedSchema = z.array(
+  z.object({ stepNumber: z.number().int(), media: mediaSchema }),
+);
+/** A chosen photo and the step it belongs to. */
+export type Placed = z.infer<typeof placedSchema>[number];
+type WrittenStep = { heading: string; markdown: string };
+
 /**
- * Code searches Wikimedia. The photo editor only looks at what was found, picks or rejects,
- * and writes captions. A photo never stops an issue.
+ * The photo editor searches the web for original records. Code looks up those on Wikimedia and
+ * adds its own search there, because only Wikimedia states a licence that code can confirm.
+ * The editor then looks at the pictures. A step without one gets a checked link to the original.
+ * A photo never stops an issue.
  */
-export async function addPhotos(
+export async function choosePhotos(
   tools: PhotoTools,
-  section: Section,
+  sectionId: string,
+  steps: readonly WrittenStep[],
   queries: string[][],
-): Promise<Section> {
+): Promise<Placed[]> {
   try {
-    return await findPhotos(tools, section, queries);
+    return await findPhotos(tools, sectionId, steps, queries);
   } catch (cause) {
     if (isFinal(cause)) throw cause;
     tools.log(`  фото пропущено: ${cause instanceof Error ? cause.message : String(cause)}`);
-    return section;
+    return [];
   }
 }
 
+const COMMONS_FILE = /^https:\/\/commons\.(?:m\.)?wikimedia\.org\/wiki\/(File:[^?#]+)/;
+
+function commonsTitle(url: string): string | undefined {
+  const title = COMMONS_FILE.exec(url)?.[1];
+  try {
+    return title && decodeURIComponent(title).replaceAll('_', ' ');
+  } catch {
+    return undefined;
+  }
+}
+
+/** Finds nothing if searching is switched off or fails. The search by code still follows. */
+async function searchWeb(tools: PhotoTools, steps: readonly WrittenStep[]): Promise<Find[]> {
+  if (tools.team.settings.agents.photoeditor.searches === 0) return [];
+  try {
+    const { value, consulted } = await tools.team.ask('photoeditor', {
+      name: 'photo_search',
+      input: `Етап 1: пошук. Знайди для кожного кроку 1–2 сторінки з оригінальним зображенням: запис музею, архіву, офіційного сайту або сторінку файлу на Wikimedia Commons (https://commons.wikimedia.org/wiki/File:…), якщо зображення там є. pageUrl: сторінка запису, яку ти справді знайшов пошуком, а не файл зображення. title: що це за зображення. instruction: одне-два речення українською, на що подивитися.
+Кроки:
+${listSteps(steps)}`,
+      schema: findsSchema,
+    });
+    const opened = new Set(consulted.map(bareUrl));
+    const finds: Find[] = [];
+    for (const item of value.finds) {
+      const find = { ...item, pageUrl: withoutTracking(item.pageUrl) };
+      if (!steps[find.stepNumber - 1] || !find.title.trim() || !find.instruction.trim()) continue;
+      // A Commons record is looked up by name later. Any other page must come from the search.
+      const real =
+        commonsTitle(find.pageUrl) !== undefined ||
+        (opened.has(bareUrl(find.pageUrl)) &&
+          (await linkWorks(find.pageUrl, tools.checkLink, opened)));
+      if (real) finds.push(find);
+    }
+    tools.log(`  знайдено в мережі: ${finds.length} з ${value.finds.length}`);
+    return finds;
+  } catch (cause) {
+    if (isFinal(cause)) throw cause;
+    tools.log(`  пошук у мережі пропущено: ${cause instanceof Error ? cause.message : String(cause)}`);
+    return [];
+  }
+}
+
+const listSteps = (steps: readonly WrittenStep[]) =>
+  steps.map((step, index) => `${index + 1}. ${step.heading}\n${step.markdown}`).join('\n\n');
+
 async function findPhotos(
   tools: PhotoTools,
-  section: Section,
+  sectionId: string,
+  steps: readonly WrittenStep[],
   wanted: string[][],
-): Promise<Section> {
-  const candidates: (PhotoCandidate & { step: number })[] = [];
+): Promise<Placed[]> {
+  const finds = await searchWeb(tools, steps);
+  const candidates: (PhotoCandidate & { step: number; image: string })[] = [];
   const deadline = Date.now() + tools.team.settings.searchMinutes * 60_000;
-  for (const index of section.steps.keys()) {
-    for (const query of wanted[index] ?? []) {
+  for (const index of steps.keys()) {
+    const records = finds
+      .filter((find) => find.stepNumber === index + 1)
+      .flatMap((find) => commonsTitle(find.pageUrl) ?? []);
+    let count = 0;
+    for (const query of [...records, ...(wanted[index] ?? [])]) {
+      if (count >= 3) break;
       if (Date.now() > deadline) {
         tools.log('  пошук фото зупинено: минув дозволений час');
         break;
@@ -55,32 +134,64 @@ async function findPhotos(
         (photo) => !candidates.some((item) => item.url === photo.url),
       );
       tools.log(`  фото «${query}»: ${found.length}`);
-      candidates.push(...found.slice(0, 3).map((photo) => ({ ...photo, step: index + 1 })));
-      if (found.length > 0) break;
+      for (const photo of found.slice(0, 3 - count)) {
+        const image = await tools.loadImage(photo.url);
+        if (!image) continue;
+        candidates.push({ ...photo, step: index + 1, image });
+        count += 1;
+      }
     }
   }
-  if (candidates.length === 0) return section;
+  const embedded = candidates.length > 0 ? await pickPhotos(tools, sectionId, steps, candidates) : [];
+  const placed = steps.flatMap((_step, index): Placed[] => {
+    const stepNumber = index + 1;
+    const photo = embedded.find((item) => item.stepNumber === stepNumber);
+    if (photo) return [photo];
+    const find = finds.find(
+      (item) => item.stepNumber === stepNumber && commonsTitle(item.pageUrl) === undefined,
+    );
+    if (!find) return [];
+    const media = {
+      id: `${sectionId}-m${stepNumber}`,
+      kind: 'link' as const,
+      url: find.pageUrl,
+      caption: `${find.title.trim()}. ${find.instruction.trim()}`,
+      alt: find.title.trim(),
+      cacheable: false,
+    };
+    return [{ stepNumber, media }];
+  });
+  tools.log(`  обрано фото: ${embedded.length} з ${candidates.length}, посилань: ${placed.length - embedded.length}`);
+  return placed;
+}
+
+/** The second look: the editor sees the pictures themselves. */
+async function pickPhotos(
+  tools: PhotoTools,
+  sectionId: string,
+  steps: readonly WrittenStep[],
+  candidates: readonly (PhotoCandidate & { step: number; image: string })[],
+): Promise<Placed[]> {
   const { value } = await tools.team.ask('photoeditor', {
     name: 'photos',
-    input: `Для кожного кроку обери щонайбільше одне фото, яке точно показує те, про що йдеться. Напиши підпис (caption) і опис для незрячих (alt). Зображення подано в порядку номерів.
-Кроки: ${section.steps.map((step, index) => `${index + 1}. ${step.heading}`).join('; ')}
+    input: `Етап 2: вибір. Для кожного кроку обери щонайбільше одне фото, яке точно показує те, про що йдеться. Напиши підпис (caption) і опис для незрячих (alt). Зображення подано в порядку номерів.
+Кроки:
+${listSteps(steps)}
 Кандидати:
 ${candidates.map((item, index) => `${index + 1}. знайдено для кроку ${item.step}: ${item.description}`).join('\n')}`,
     schema: photoSchema,
     searches: 0,
-    images: candidates.map((item) => item.url),
+    images: candidates.map((item) => item.image),
   });
   const used = new Set<PhotoCandidate>();
-  const media: Media[] = [];
-  const steps = section.steps.map((step, index) => {
+  return steps.flatMap((_step, index): Placed[] => {
     const pick = value.photos.find((item) => item.stepNumber === index + 1);
     const photo = pick && candidates[pick.candidate - 1];
-    if (!pick || !photo || used.has(photo) || !pick.caption.trim() || !pick.alt.trim()) return step;
+    if (!pick || !photo || used.has(photo) || !pick.caption.trim() || !pick.alt.trim()) return [];
     used.add(photo);
-    const mediaId = `${section.id}-m${index + 1}`;
-    media.push({
-      id: mediaId,
-      kind: 'image',
+    const media = {
+      id: `${sectionId}-m${index + 1}`,
+      kind: 'image' as const,
       url: photo.url,
       caption: pick.caption,
       alt: pick.alt,
@@ -88,9 +199,7 @@ ${candidates.map((item, index) => `${index + 1}. знайдено для кро�
       creditUrl: photo.creditUrl,
       license: photo.license,
       cacheable: true,
-    });
-    return { ...step, mediaIds: [mediaId] };
+    };
+    return [{ stepNumber: index + 1, media }];
   });
-  tools.log(`  обрано фото: ${media.length} з ${candidates.length}`);
-  return { ...section, steps, media };
 }

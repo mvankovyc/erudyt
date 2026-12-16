@@ -4,11 +4,11 @@
     "writer": { "model": "gpt-6.2-sol", "searches": 0 },
     "quizmaker": { "model": "gpt-6.1-terra", "searches": 0 },
     "factchecker": { "model": "gpt-6.2-sol", "searches": 4 },
-    "photoeditor": { "model": "gpt-6.2-sol", "searches": 0 }
+    "photoeditor": { "model": "gpt-6.2-sol", "searches": 4 }
   },
   "maxDollars": 4,
   "searchMinutes": 5,
-  "corrections": 3,
+  "corrections": 2,
   "coverage": {
     "country": "столиця, географія, прапор і його символіка, історія, державний устрій, чинні керівники та поділ влади, економіка, культура, неочікувані факти",
     "fashion": "засновник, хронологія, знакові колекції, візуальні ознаки, творче керівництво, вплив на тенденції, конкретні речі або покази",
