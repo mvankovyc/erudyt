@@ -25,13 +25,14 @@ const STEPS = 5;
 const MIN_FACTS = 5;
 const MIN_SOURCES = 3;
 const RESEARCH_ROUNDS = 3;
+const STYLE_ROUNDS = 2;
 
 const numbers = z.array(z.number().int()).min(1);
 
 const readingSchema = z.object({
   sourceNumber: z.number().int(),
   passage: z.string(),
-  task: z.string(),
+  about: z.string(),
   minutes: z.number().int().min(1).max(30),
 });
 
@@ -175,7 +176,7 @@ export async function writeSection(
 
   if (!text) {
     log(`${label}: the writer is writing`);
-    text = await writeText(team, job, research);
+    text = await withoutTasks(shop, job, research, await writeText(team, job, research));
     await save(store, path('2-text'), text);
   }
   if (shop.stopAfter === 'text') return { problems: [] };
@@ -426,6 +427,39 @@ const factList = (research: Research) =>
 const tidyText = (markdown: string) =>
   markdown.replace(/\s*\((?:\[[^\]]+\]\(https?:[^\s)]+\)[\s,;]*)+\)/g, '').trim();
 
+/** «Знайдіть», «уявіть», «прикрийте»: polite commands. Quoted speech may contain them. */
+const COMMAND = /(?<![\p{L}’'])(?!навіть(?!\p{L}))[\p{L}’']{2,}(?:іть|йте|ьте|жте|чте|вірте)(?!\p{L})/giu;
+export const commandsIn = (text: string): string[] =>
+  text.replace(/«[^»]*»/g, '').match(COMMAND) ?? [];
+
+/** Lessons are stories, so steps that give the reader tasks are written again. */
+async function withoutTasks(
+  shop: Workshop,
+  job: Assignment,
+  research: Research,
+  text: Text,
+): Promise<Text> {
+  for (let attempt = 1; ; attempt += 1) {
+    const problems = text.steps.flatMap((step, index): Problem[] => {
+      const found = commandsIn(`${step.heading} ${step.markdown}`);
+      if (found.length === 0) return [];
+      return [
+        {
+          part: 'text',
+          number: index + 1,
+          problem: `It tells the reader what to do: ${[...new Set(found)].join(', ')}.`,
+          fix: 'Rewrite the step as a narration of the same facts, without commands, tasks or questions to the reader.',
+        },
+      ];
+    });
+    if (problems.length === 0) return text;
+    shop.log(`  steps with tasks for the reader: ${problems.map((item) => item.number).join(', ')}`);
+    // Style alone never blocks an issue.
+    if (attempt > STYLE_ROUNDS) return text;
+    text = await writeText(shop.team, job, research, { text, problems });
+  }
+}
+
 /** Takes over only the flagged items, so a correction cannot spoil what has passed. */
 function onlyFlagged<T>(before: T[], after: T[], problems: Problem[], part: Problem['part']): T[] {
   const flagged = new Set(problems.filter((item) => item.part === part).map((item) => item.number));
@@ -544,7 +578,7 @@ ${
     ? `The material has been checked and corrected. Check only whether these problems are gone and whether the corrections added new mistakes. Do not check the rest again${newPhotos ? ', except the photos' : ''}.\n${bullets(earlier.map(describe))}`
     : `Check all the material and name every problem at once. It had to cover: ${team.settings.coverage[job.topic]}.`
 }
-part: text, quiz or photo. number: the step or question number from 1 (the step number for a photo), or 0 for the material as a whole. Judge only what the reader will see: the text, the questions and the captions. The reader never sees the list of facts, so do not report mistakes in it if the text is right.
+part: text, quiz or photo. number: the step or question number from 1 (the step number for a photo), or 0 for the material as a whole. Lessons are narrations: never ask for tasks, exercises or viewing instructions. Judge only what the reader will see: the text, the questions and the captions. The reader never sees the list of facts, so do not report mistakes in it if the text is right.
 Photos: code has already checked the licence and the creator, and the app shows them next to the photo. A “link” entry only leads to the page of the original, reproduces nothing and needs no permission. Use serious: true only if the picture shows the wrong thing or the caption is false: such a photo is removed without a correction. Mark an incomplete caption or a wish for another photo false.
 
 The researcher's facts and their sources:
@@ -574,10 +608,10 @@ ${photos.map(({ stepNumber, media }) => `Step ${stepNumber}, ${media.kind === 'l
 
 /** Code puts these under the last step, so the writer and the reader never depend on a model. */
 const readingLines = (research: Research) =>
-  (research.furtherReading ?? []).map(({ sourceNumber, passage, task, minutes }) => {
+  (research.furtherReading ?? []).map(({ sourceNumber, passage, about, minutes }) => {
     const { title, url } = research.sources[sourceNumber - 1]!;
     const where = tidyText(passage).replace(/\.$/, '');
-    return `- [${tidyText(title).replace(/[[\]\n]/g, ' ')}](<${url}>): ${where}. ${tidyText(task)} (${minutes} хв)`;
+    return `- [${tidyText(title).replace(/[[\]\n]/g, ' ')}](<${url}>): ${where}. ${tidyText(about)} (${minutes} хв)`;
   });
 
 /** Calm reading, two minutes for a photo, the suggested source and one minute for a question. */

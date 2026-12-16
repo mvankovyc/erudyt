@@ -6,6 +6,7 @@ import { EARLIER_TOPICS, generateIssue, generateRevision, type Tools } from './g
 import { emptyUsage, openAiModel, type Model, type ModelRequest, type Usage } from './openai';
 import { commonsSearch, imageLoader } from './photos';
 import { issueSaturday, scienceFields } from './schedule';
+import { commandsIn } from './section';
 import { choosePlan, parseList, readLists, upcoming } from './topics';
 
 const LISTS = {
@@ -39,7 +40,7 @@ const FIVE = [1, 2, 3, 4, 5];
 const research = {
   guidingQuestion: 'Чому?',
   misconceptions: ['Міф'],
-  furtherReading: [{ sourceNumber: 1, passage: 'Розділ 1. ([example.org](https://example.org/1))', task: 'Знайдіть рік.', minutes: 5 }],
+  furtherReading: [{ sourceNumber: 1, passage: 'Розділ 1. ([example.org](https://example.org/1))', about: 'Тут є рідкісні листи.', minutes: 5 }],
   sources: [1, 2, 3].map((n) => ({ title: `Джерело ${n} ([example.org](https://example.org/${n}))`, url: `https://example.org/${n}`, publisher: 'Архів' })),
   steps: FIVE.map((n) => ({ heading: `Крок ${n}`, about: 'Про що', photoQueries: n === 1 ? ['museum'] : [] })),
   facts: FIVE.flatMap((step) =>
@@ -187,7 +188,7 @@ describe('a normal Saturday', () => {
     const fake = fakeModel();
     expect(await generateIssue(tools(store, fake.model), real)).toEqual({ kind: 'published', id: 'issue-4' });
     // The fact-checker sees the reading list that code adds, so it does not report it as missing.
-    expect(fake.named('check')[0]!.input).toContain('- [Джерело 1](<https://example.org/1>): Розділ 1. Знайдіть рік. (5 хв)');
+    expect(fake.named('check')[0]!.input).toContain('- [Джерело 1](<https://example.org/1>): Розділ 1. Тут є рідкісні листи. (5 хв)');
     const issue = issueSchema.parse(json('issues/issue-4.json'));
     expect(issue).toMatchObject({ number: 4, publishedOn: '2026-12-19', origin: 'generated' });
     expect(issue.title).toBe('США · Louis Vuitton · Леонардо да Вінчі · Кіт Шредінгера');
@@ -210,7 +211,7 @@ describe('a normal Saturday', () => {
     expect(urls(0)).toEqual(['https://example.org/2', 'https://example.org/3']);
     expect(urls(1)).toEqual(['https://example.org/1']);
     expect(section!.sources[0]!.title).toBe('Джерело 1');
-    expect(section!.steps[4]!.markdown).toMatch(/Джерела та додаткові матеріали\n\n- \[Джерело 1\]\(<https:\/\/example.org\/1>\): Розділ 1\. Знайдіть рік\. \(5 хв\)$/);
+    expect(section!.steps[4]!.markdown).toMatch(/Джерела та додаткові матеріали\n\n- \[Джерело 1\]\(<https:\/\/example.org\/1>\): Розділ 1\. Тут є рідкісні листи\. \(5 хв\)$/);
   });
 
   it('does not create a second issue when run again', async () => {
@@ -316,6 +317,34 @@ describe('the fact-checker at the first checkpoint', () => {
     expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
     expect(fake.calls[0]!.input).toContain('There is no further reading');
     expect(fake.calls[1]).toMatchObject({ name: 'check_research' });
+  });
+});
+
+describe('lessons as stories', () => {
+  it('recognises commands to the reader, but not similar words or quotations', () => {
+    expect(commandsIn('Знайдіть мапу й уявіть місто. Прикрийте підпис, простежте лінію, перевірте.')).toHaveLength(5);
+    expect(commandsIn('Навіть уночі місто стоїть. Мить, шість, четверте, пам’ять. «Тримайтеся, чекайте!» — гукнув він.')).toEqual([]);
+  });
+
+  it('has only the steps with tasks written again', async () => {
+    const { store, json } = memory();
+    const tasks = structuredClone(text);
+    tasks.steps[1]!.markdown += ' Знайдіть на мапі столицю.';
+    const fake = fakeModel({ text: (_request, call) => (call === 1 ? tasks : text) });
+    expect((await generateIssue(tools(store, fake.model), real)).kind).toBe('published');
+    expect(fake.named('text')).toHaveLength(5);
+    expect(fake.named('text')[1]!.input).toContain('Step 2: It tells the reader what to do: Знайдіть.');
+    const [section] = issueSchema.parse(json('issues/issue-4.json')).sections;
+    expect(commandsIn(section!.steps[1]!.markdown)).toEqual([]);
+  });
+
+  it('does not block an issue over style alone', async () => {
+    const tasks = structuredClone(text);
+    tasks.steps[0]!.markdown += ' Уявіть місто.';
+    const fake = fakeModel({ text: () => tasks });
+    expect((await generateIssue(tools(memory().store, fake.model), real)).kind).toBe('published');
+    // One text and two more attempts for each of the four sections.
+    expect(fake.named('text')).toHaveLength(12);
   });
 });
 
@@ -533,7 +562,7 @@ describe('when something is wrong', () => {
   it('looks up web finds on Wikimedia and links to other originals only if they are real', async () => {
     const { store, json, data } = memory();
     const searched: string[] = [];
-    const find = (stepNumber: number, pageUrl: string) => ({ stepNumber, pageUrl, title: 'Запис', instruction: 'Погляньте на край.' });
+    const find = (stepNumber: number, pageUrl: string) => ({ stepNumber, pageUrl, title: 'Запис', about: 'Його ховали 20 років.' });
     const fake = fakeModel({
       photo_search: () => ({
         finds: [
@@ -558,7 +587,7 @@ describe('when something is wrong', () => {
     const [section] = issueSchema.parse(json('issues/issue-4.json')).sections;
     expect(section!.media).toMatchObject([
       { kind: 'image', license: 'CC0' },
-      { kind: 'link', url: 'https://museum.example.org/item', caption: 'Запис. Погляньте на край.' },
+      { kind: 'link', url: 'https://museum.example.org/item', caption: 'Запис. Його ховали 20 років.' },
     ]);
     expect(section!.steps.map((step) => step.mediaIds.length)).toEqual([1, 1, 0, 0, 0]);
     expect(data.get('magazines/issue-4.md')).toContain('([оригінал](<https://museum.example.org/item>))');

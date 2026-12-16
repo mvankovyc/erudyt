@@ -8,8 +8,8 @@ Write at least five distinct items per section, covering every step. Aim for one
 
 - country — Distinguish constitutional roles, geography or cause and effect. Date leadership questions «Станом на [дата] …».
 - fashion — Ask which visible construction detail supports an attribution, or compare two collections. Date changing roles.
-- art — Ask the reader to infer a technique from a visible detail. Avoid treating subjective interpretation as a unique fact.
-- science — Change one condition of the worked example. Ask what the evidence permits us to conclude. Distinguish observation from causal interpretation.
+- art — Ask about the story behind a painting, its technique or what makes it unusual. Avoid treating subjective interpretation as a unique fact.
+- science — Ask what was discovered, why the experiment mattered and which popular belief is wrong. Distinguish observation from causal interpretation.
 
 Example of a useful distinction from issue 03 — «Ви хочете відвідати засідання парламенту Нідерландів. До якого міста ви поїдете?» Explain why the capital might tempt the reader. Do not copy this example into an unrelated lesson.
 

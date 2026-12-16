@@ -1,7 +1,7 @@
 {
   "agents": {
     "researcher": { "model": "gpt-6.1-terra", "searches": 10 },
-    "writer": { "model": "gpt-6.1-terra", "searches": 0 },
+    "writer": { "model": "gpt-6.2-sol", "searches": 0 },
     "quizmaker": { "model": "gpt-6.1-terra", "searches": 0 },
     "factchecker": { "model": "gpt-6.1-terra", "searches": 4 },
     "photoeditor": { "model": "gpt-6.1-terra", "searches": 4 }
@@ -10,9 +10,9 @@
   "searchMinutes": 5,
   "corrections": 1,
   "coverage": {
-    "country": "capital, geography, the flag and its symbolism, history, system of government, current leaders and the division of power, economy, culture, surprising facts",
-    "fashion": "founder, timeline, landmark collections, visual signatures, creative leadership, influence on trends, specific garments or shows",
-    "art": "life and historical context, movement, 3–5 works, how to recognise the style by a specific detail",
-    "science": "a plain explanation, an everyday example, a specific experiment, practical meaning, a common misconception"
+    "country": "the best-known stories and turning points of its history, the people behind them, the capital and the story of the flag, how it is governed and who leads it now (briefly), what it lives by and is famous for, culture, food and customs, surprising facts",
+    "fashion": "the founder's story, turning points, rivalries and scandals, the famous pieces and how they came about, the people who wore them, who leads the house now",
+    "art": "the life story with its best-known episodes, friends and rivals, the movement, the stories of 3–5 works, what makes the style unmistakable",
+    "science": "who discovered it and how, a plain explanation, the story of one experiment, where it works in everyday life, a popular myth"
   }
 }

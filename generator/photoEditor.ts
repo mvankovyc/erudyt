@@ -19,7 +19,7 @@ const findsSchema = z.object({
       /** The page of the original record, never a bare image file. */
       pageUrl: z.string(),
       title: z.string(),
-      instruction: z.string(),
+      about: z.string(),
     }),
   ),
 });
@@ -81,7 +81,7 @@ async function searchWeb(tools: PhotoTools, steps: readonly WrittenStep[]): Prom
   try {
     const { value, consulted } = await tools.team.ask('photoeditor', {
       name: 'photo_search',
-      input: `Stage 1: search. For every step find 1–2 pages with an original image: a museum or archive record, an official site, or the file page on Wikimedia Commons (https://commons.wikimedia.org/wiki/File:…) if the image is there. pageUrl: the page of the record that you really found by searching, not an image file. title: what the image is, in Ukrainian. instruction: one or two sentences in Ukrainian on what to look at.
+      input: `Stage 1: search. For every step find 1–2 pages with an original image: a museum or archive record, an official site, or the file page on Wikimedia Commons (https://commons.wikimedia.org/wiki/File:…) if the image is there. pageUrl: the page of the record that you really found by searching, not an image file. title: what the image is, in Ukrainian. about: one sentence in Ukrainian with an interesting fact about it, without any command to the reader.
 Steps:
 ${listSteps(steps)}`,
       schema: findsSchema,
@@ -90,7 +90,7 @@ ${listSteps(steps)}`,
     const finds: Find[] = [];
     for (const item of value.finds) {
       const find = { ...item, pageUrl: withoutTracking(item.pageUrl) };
-      if (!steps[find.stepNumber - 1] || !find.title.trim() || !find.instruction.trim()) continue;
+      if (!steps[find.stepNumber - 1] || !find.title.trim() || !find.about.trim()) continue;
       // A Commons record is looked up by name later. Any other page must come from the search.
       const real =
         commonsTitle(find.pageUrl) !== undefined ||
@@ -155,7 +155,7 @@ async function findPhotos(
       id: `${sectionId}-m${stepNumber}`,
       kind: 'link' as const,
       url: find.pageUrl,
-      caption: `${find.title.trim()}. ${find.instruction.trim()}`,
+      caption: `${find.title.trim()}. ${find.about.trim()}`,
       alt: find.title.trim(),
       cacheable: false,
     };

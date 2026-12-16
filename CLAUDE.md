@@ -59,6 +59,7 @@ Ask before adding a dependency or replacing anything listed here.
 
 ## Content
 
+- **Lessons are stories.** They narrate interesting facts and never give the reader a task, a puzzle or a command. Quizzes are the only exercises. `commandsIn` in `generator/section.ts` checks this.
 - Lessons are in Ukrainian. On the generator side everything else is in English: reports, logs, prompts, research notes, settings and guides.
 - The app's interface text, errors and sample content are in Ukrainian. Keep original names alongside where useful.
 - Never invent a source, citation, image URL, credit or licence. Mark anything unverified as unresolved.
