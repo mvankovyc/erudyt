@@ -40,7 +40,7 @@ const research = {
   guidingQuestion: 'Чому?',
   misconceptions: ['Міф'],
   furtherReading: [{ sourceNumber: 1, passage: 'Розділ 1. ([example.org](https://example.org/1))', task: 'Знайдіть рік.', minutes: 5 }],
-  sources: [1, 2, 3].map((n) => ({ title: `Джерело ${n}`, url: `https://example.org/${n}`, publisher: 'Архів' })),
+  sources: [1, 2, 3].map((n) => ({ title: `Джерело ${n} ([example.org](https://example.org/${n}))`, url: `https://example.org/${n}`, publisher: 'Архів' })),
   steps: FIVE.map((n) => ({ heading: `Крок ${n}`, about: 'Про що', photoQueries: n === 1 ? ['museum'] : [] })),
   facts: FIVE.flatMap((step) =>
     FIVE.map((n) => ({ stepNumber: step, claim: `Факт ${step}.${n}`, asOf: '', caveat: '', sourceNumbers: step === 1 ? [2, 3] : [1] })),
@@ -186,6 +186,8 @@ describe('a normal Saturday', () => {
     const { store, data, json } = memory();
     const fake = fakeModel();
     expect(await generateIssue(tools(store, fake.model), real)).toEqual({ kind: 'published', id: 'issue-4' });
+    // The fact-checker sees the reading list that code adds, so it does not report it as missing.
+    expect(fake.named('check')[0]!.input).toContain('- [Джерело 1](<https://example.org/1>): Розділ 1. Знайдіть рік. (5 хв)');
     const issue = issueSchema.parse(json('issues/issue-4.json'));
     expect(issue).toMatchObject({ number: 4, publishedOn: '2026-12-19', origin: 'generated' });
     expect(issue.title).toBe('США · Louis Vuitton · Леонардо да Вінчі · Кіт Шредінгера');
@@ -207,6 +209,7 @@ describe('a normal Saturday', () => {
       section!.steps[index]!.sourceIds.map((id) => section!.sources.find((item) => item.id === id)!.url);
     expect(urls(0)).toEqual(['https://example.org/2', 'https://example.org/3']);
     expect(urls(1)).toEqual(['https://example.org/1']);
+    expect(section!.sources[0]!.title).toBe('Джерело 1');
     expect(section!.steps[4]!.markdown).toMatch(/Джерела та додаткові матеріали\n\n- \[Джерело 1\]\(<https:\/\/example.org\/1>\): Розділ 1\. Знайдіть рік\. \(5 хв\)$/);
   });
 

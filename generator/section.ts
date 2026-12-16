@@ -556,6 +556,9 @@ ${JSON.stringify(text)}
 Questions (correct is the key):
 ${JSON.stringify(quiz)}
 
+Further reading with links, which code shows under the last step (never ask the writer to add it):
+${readingLines(research).join('\n') || 'none'}
+
 Photos:
 ${photos.map(({ stepNumber, media }) => `Step ${stepNumber}, ${media.kind === 'link' ? 'link' : 'image'}: ${media.caption} | ${media.alt} | ${[media.creator, media.license, media.creditUrl ?? media.url].filter(Boolean).join(', ')}`).join('\n') || 'none'}`,
     schema: checkSchema,
@@ -568,6 +571,14 @@ ${photos.map(({ stepNumber, media }) => `Step ${stepNumber}, ${media.kind === 'l
       return { part, number: number <= count ? number : 0, problem, fix };
     });
 }
+
+/** Code puts these under the last step, so the writer and the reader never depend on a model. */
+const readingLines = (research: Research) =>
+  (research.furtherReading ?? []).map(({ sourceNumber, passage, task, minutes }) => {
+    const { title, url } = research.sources[sourceNumber - 1]!;
+    const where = tidyText(passage).replace(/\.$/, '');
+    return `- [${tidyText(title).replace(/[[\]\n]/g, ' ')}](<${url}>): ${where}. ${tidyText(task)} (${minutes} хв)`;
+  });
 
 /** Calm reading, two minutes for a photo, the suggested source and one minute for a question. */
 function minutesFor(text: Text, photos: Placed[], quiz: Quiz, reading: number): number {
@@ -591,11 +602,7 @@ function toSection(
   for (const { sourceNumber } of reading) {
     if (!perStep.at(-1)!.includes(sourceNumber)) perStep.at(-1)!.push(sourceNumber);
   }
-  const readingList = reading.map(({ sourceNumber, passage, task, minutes }) => {
-    const { title, url } = research.sources[sourceNumber - 1]!;
-    const where = tidyText(passage).replace(/\.$/, '');
-    return `- [${title.replace(/[[\]\n]/g, ' ')}](<${url}>): ${where}. ${tidyText(task)} (${minutes} хв)`;
-  });
+  const readingList = readingLines(research);
   const markdownOf = (markdown: string, index: number) =>
     index === text.steps.length - 1 && readingList.length > 0
       ? `${markdown}\n\n### Джерела та додаткові матеріали\n\n${readingList.join('\n')}`
@@ -620,7 +627,7 @@ function toSection(
       sourceIds: sourceIds(index + 1),
     })),
     media: photos.map((item) => item.media),
-    sources: used.map((n, index) => ({ id: `src${index + 1}`, ...research.sources[n - 1]! })),
+    sources: used.map((n, index) => ({ id: `src${index + 1}`, ...research.sources[n - 1]!, title: tidyText(research.sources[n - 1]!.title) })),
     questions: quiz.questions.map((question, index) => ({
       id: `${id}-q${index + 1}`,
       revision: 1,
